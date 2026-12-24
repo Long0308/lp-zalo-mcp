@@ -1,13 +1,13 @@
 {
   "name": "lp-zalo-mcp",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "lp-zalo-mcp",
-      "version": "0.6.0",
-      "license": "MIT",
+      "version": "0.6.1",
+      "license": "UNLICENSED",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.27.1",
         "zca-js": "2.4.0"

@@ -1,3 +1,5 @@
+<img src="docs/logo.png" alt="Logo LPOpenBIM" width="112">
+
 # lp-zalo-mcp
 
 [![Node.js 24 LTS](https://img.shields.io/badge/Node.js-24%20LTS-3E8914)](https://nodejs.org)
@@ -6,7 +8,6 @@
 [![154 hàm Zalo](https://img.shields.io/badge/Zalo-154%20h%C3%A0m-5B9BF5)](CHUC-NANG.md)
 [![zca-js 2.4.0](https://img.shields.io/badge/zca--js-2.4.0-5C6795)](https://github.com/RFS-ADRENO/zca-js)
 [![Windows, Linux](https://img.shields.io/badge/ch%E1%BA%A1y%20tr%C3%AAn-Windows%20%C2%B7%20Linux-5C6795)](#cài-đặt)
-[![Giấy phép MIT](https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-MIT-0A2540)](LICENSE)
 
 Cho Claude, Codex, VS Code, Cursor, Hermes hoặc chương trình của bạn dùng tài khoản Zalo cá nhân của bạn: đọc và tóm tắt tin, gửi tin, @nhắc tên, đặt lịch nhắc việc, quản lý nhóm, tệp, bình chọn. Ghép tài khoản bằng mã QR. Cùng một bộ 154 hàm được mở ra theo hai chuẩn: MCP (`/mcp`) và REST (`/v1/...`).
 
@@ -21,7 +22,7 @@ Hướng dẫn từng bước có hình: [docs/HUONG-DAN.pdf](docs/HUONG-DAN.pdf
 Cần Node.js **24.24.0** trở lên (nên dùng), 22.24.0 trở lên hoặc 26.15.1 trở lên. Không cần Git. Bản cũ hơn, và các dòng 20, 23, 25, thiếu bản vá bảo mật nên cổng không chạy.
 
 ```bash
-npm install -g https://github.com/Long0308/lp-zalo-mcp/archive/refs/tags/v0.6.0.tar.gz
+npm install -g https://github.com/Long0308/lp-zalo-mcp/archive/refs/tags/v0.6.1.tar.gz
 lp-zalo-mcp setup
 ```
 
@@ -375,8 +376,10 @@ Muốn dùng từ máy khác, đi qua mạng riêng (Tailscale, SSH) và HTTPS, 
 { "command": "ssh", "args": ["user@may-chu", "LP_ZALO_KEY=$(cat ~/zalo.key) lp-zalo-mcp mcp"] }
 ```
 
-## Giấy phép
+## Quyền sử dụng
 
-Mã nguồn theo giấy phép MIT, xem `LICENSE`. Giấy phép của các thư viện đi kèm ở `NOTICE.md`. Dữ liệu của cổng nằm ở `~/.lp-zalo-mcp`, đổi bằng `LP_ZALO_HOME`.
+Repo này không kèm giấy phép mã nguồn mở. Muốn sao chép, sửa hoặc phát hành lại mã nguồn thì liên hệ tác giả: [mở một issue](https://github.com/Long0308/lp-zalo-mcp/issues). Các thư viện đi kèm có giấy phép riêng, xem `NOTICE.md`.
 
-Tên và logo LPOpenBIM **không** nằm trong giấy phép MIT. Muốn dùng tên hoặc logo này trong sản phẩm, tài liệu hay quảng bá của bạn thì phải liên hệ tác giả và được đồng ý trước: [mở một issue](https://github.com/Long0308/lp-zalo-mcp/issues). Bản sửa đổi phát hành lại phải thay logo và không được ghi là sản phẩm của LPOpenBIM.
+Muốn dùng tên hoặc logo LPOpenBIM trong sản phẩm, tài liệu hay quảng bá của bạn thì cũng phải liên hệ tác giả và được đồng ý trước.
+
+Dữ liệu của cổng nằm ở `~/.lp-zalo-mcp`, đổi bằng `LP_ZALO_HOME`.

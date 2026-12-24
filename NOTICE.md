@@ -1,6 +1,6 @@
 # NOTICE
 
-lp-zalo-mcp dùng giấy phép MIT, xem `LICENSE`. Không liên kết với Zalo hay VNG.
+lp-zalo-mcp không kèm giấy phép mã nguồn mở. Tệp này ghi giấy phép của các thư viện mà gói dùng. Không liên kết với Zalo hay VNG.
 
 Gói có dùng các thư viện sau, cài qua npm, không sửa mã:
 
@@ -64,4 +64,4 @@ Không chép mã từ `ardennguyen/zalo-mcp`: gói đó theo CC BY-NC-SA, cấm 
 
 ## Tên và logo LPOpenBIM
 
-Tên và logo LPOpenBIM **không** nằm trong giấy phép MIT. Muốn dùng tên hoặc logo này trong sản phẩm, tài liệu hay quảng bá của bạn thì phải liên hệ tác giả và được đồng ý trước: [mở một issue](https://github.com/Long0308/lp-zalo-mcp/issues). Bản sửa đổi phát hành lại phải thay logo và không được ghi là sản phẩm của LPOpenBIM.
+Muốn dùng tên hoặc logo LPOpenBIM trong sản phẩm, tài liệu hay quảng bá của bạn thì phải liên hệ tác giả và được đồng ý trước: [mở một issue](https://github.com/Long0308/lp-zalo-mcp/issues).

@@ -24,7 +24,7 @@ export class Archive {
     const { on, days } = this.options;
     const base = { on, days, protectedBy: this.#vault.by, error: this.error };
     if (!this.#db) return { ...base, messages: null, oldest: null, bytes: null };
-    return { ...base, messages: this.#count, oldest: this.#db.prepare("SELECT min(t) AS t FROM m WHERE data IS NOT NULL").get().t, bytes: fs.statSync(this.#path(this.uid)).size };
+    return { ...base, messages: this.#count, oldest: this.#db.prepare("SELECT min(t) AS t FROM m WHERE data IS NOT NULL").get().t, bytes: ["", "-wal"].reduce((n, x) => n + (fs.statSync(this.#path(this.uid) + x, { throwIfNoEntry: false })?.size ?? 0), 0) };
   }
 
   #path(uid) { return path.join(this.#dir, `history-${this.#vault.tag(`uid:${uid}`).toString("hex")}.db`); }
