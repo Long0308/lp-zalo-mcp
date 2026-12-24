@@ -196,37 +196,7 @@ codex mcp add zalo --url http://127.0.0.1:4930/mcp --bearer-token-env-var LP_ZAL
 
 ## Kiến trúc
 
-```mermaid
-flowchart TB
-  subgraph PC["Máy của bạn"]
-    direction TB
-    A["Claude Code · Claude Desktop · Codex<br/>VS Code · Cursor · Windsurf<br/>Gemini CLI · Antigravity · OpenCode · Hermes"]
-    B["Chương trình của bạn"]
-    W["Trang quản lý<br/>QR · quyền gửi · ứng dụng · lịch"]
-    M["lp-zalo-mcp mcp<br/>(stdio, mỗi ứng dụng một tiến trình)"]
-    subgraph G["Cổng 127.0.0.1:4930, chạy một bản duy nhất"]
-      direction TB
-      K["Kiểm khoá, mức quyền, hội thoại được phép"]
-      H["Hỏi chủ tài khoản<br/>khi xin quyền, xoá, thu hồi"]
-      Q["Xếp hàng lệnh ghi · sổ tin · lịch nhắc"]
-      Z["zca-js: một phiên Zalo"]
-      K --> H --> Q --> Z
-    end
-    A -->|MCP| M
-    M -->|HTTP nội bộ| K
-    B -->|REST /v1 hoặc MCP /mcp| K
-    W <--> G
-  end
-  P["Zalo trên điện thoại"] -.->|quét QR một lần| W
-  Z <--> S["Máy chủ Zalo"]
-
-  classDef app fill:#F7FAFD,stroke:#5B9BF5,color:#0A2540
-  classDef core fill:#FFFFFF,stroke:#0B4FD9,color:#0A2540
-  classDef out fill:#FFFFFF,stroke:#5C6795,color:#0A2540
-  class A,B,W,M app
-  class K,H,Q,Z core
-  class P,S out
-```
+![Kiến trúc: ứng dụng AI nối qua cầu stdio, chương trình của bạn nối qua REST hoặc MCP, tất cả vào một cổng trên máy giữ một phiên Zalo](docs/kien-truc.svg)
 
 - **Một phiên, nhiều agent.** Zalo chỉ cho một phiên web mỗi tài khoản. Cổng giữ phiên đó, các ứng dụng nối vào cổng chứ không tự đăng nhập.
 - **Một sổ hàm.** REST, OpenAPI, công cụ MCP và `CHUC-NANG.md` đều sinh ra từ `src/functions.js` và `src/functions-more.js`, nên không lệch nhau.
@@ -253,7 +223,7 @@ flowchart TB
 | MCP | [@modelcontextprotocol/sdk](https://github.com/modelcontextprotocol/typescript-sdk) 1.32.3 | stdio và Streamable HTTP; hộp hỏi dùng *elicitation* |
 | REST | `node:http`, OpenAPI 3.1 | không dùng framework |
 | Trang quản lý | một tệp HTML | không tải gì từ bên ngoài |
-| Lưu trữ | tệp JSON trong `~/.lp-zalo-mcp` | không cần cơ sở dữ liệu; khoá lưu dạng SHA-256 |
+| Lưu trữ | tệp JSON trong `~/.lp-zalo-mcp` | không cần cơ sở dữ liệu; khoá tạo bằng `key add` chỉ lưu mã băm SHA-256 |
 | Kiểm thử | `node --test` | không cần tài khoản Zalo thật |
 
 Chỉ có hai phụ thuộc trực tiếp là zca-js và MCP SDK. Phiên bản của mọi thư viện được khoá trong `npm-shrinkwrap.json`.
