@@ -181,7 +181,7 @@
   function drawAgents(list) {
     $("agents").replaceChildren(...(list.length ? list.map((a) => {
       const on = a.state === "connected";
-      const note = [APP[a.state] + (on ? `, tên “${a.names.join("”, “")}”` : ""), SKILL[a.skill]].filter(Boolean).join(" · ");
+      const note = [APP[a.state] + (on ? `, tên “${a.names.join("”, “")}”` : ""), SKILL[a.skill], a.byHand && !on ? `ai nhắn được cho ${a.label} sẽ hỏi được tin Zalo của bạn` : ""].filter(Boolean).join(" · ");
       const b = a.state === "none" || (on && ["old", "missing"].includes(a.skill)) ? btn(on ? "Cập nhật skill" : "Nối", "plain", act(() => call("PUT", "/v1/agents/" + a.id)))
         : on ? btn("Gỡ", "plain off", sure(`Gỡ Zalo khỏi ${a.label}?`, () => call("DELETE", "/v1/agents/" + a.id))) : "";
       return row(a.label, note, b, ["name_taken", "unreadable"].includes(a.state));

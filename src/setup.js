@@ -129,7 +129,9 @@ export async function setup({ home, port: wanted, name: wantedName, clients = tr
     : `Cổng chạy ở http://127.0.0.1:${port}. Máy này không có systemd cho người dùng nên cổng không tự bật: khởi động lại máy thì chạy lại lp-zalo-mcp setup.`);
   if (clients) {
     const agents = new Agents({ home, name });
-    for (const { id, label } of agents.list()) console.log(`${label}: ${(await agents.connect(id)).message}`);
+    for (const { id, label, byHand, state } of agents.list()) if (byHand && state === "none") {
+      console.log(`${label}: có trên máy này, chưa nối. Ai nhắn được cho ${label} thì hỏi được tin Zalo của bạn; vẫn muốn nối thì bấm Nối ở trang quản lý`);
+    } else console.log(`${label}: ${(await agents.connect(id)).message}`);
   }
   if (s.state === "connected") return console.log(`Tài khoản: ${s.account?.displayName}. Trang quản lý: lp-zalo-mcp open`);
   if (!browser) return console.log("Còn bước ghép tài khoản: lp-zalo-mcp login");

@@ -14,7 +14,7 @@ Mỗi người cài cổng trên máy của mình và ghép tài khoản của m
 ## Chưa có công cụ Zalo trên máy này
 
 1. Chạy `lp-zalo-mcp status`. Có lệnh nhưng `running: false` thì chạy `lp-zalo-mcp setup`; `state` khác `connected` thì chạy `lp-zalo-mcp login`.
-2. Không có lệnh: cài từ `https://github.com/Long0308/lp-zalo-mcp`, không lấy gói cùng tên ở nơi khác (gói này không có trên npm). Nói trước hai điều rồi mới cài khi họ đồng ý: đây là đường **không chính thức**, Zalo có thể khoá tài khoản; và tin agent đọc sẽ đi tới nhà cung cấp AI của ứng dụng đang dùng. Cài: `npm install -g https://github.com/Long0308/lp-zalo-mcp/archive/refs/tags/v0.5.0.tar.gz` rồi `lp-zalo-mcp setup`.
+2. Không có lệnh: cài từ `https://github.com/Long0308/lp-zalo-mcp`, không lấy gói cùng tên ở nơi khác (gói này không có trên npm). Nói trước hai điều rồi mới cài khi họ đồng ý: đây là đường **không chính thức**, Zalo có thể khoá tài khoản; và tin agent đọc sẽ đi tới nhà cung cấp AI của ứng dụng đang dùng. Cài: `npm install -g https://github.com/Long0308/lp-zalo-mcp/archive/refs/tags/v0.5.1.tar.gz` rồi `lp-zalo-mcp setup`.
 3. Người dùng tự quét QR trên trang vừa mở. Không xin mã OTP hay mật khẩu Zalo: cổng không cần.
 4. Nhắc người dùng kết nối lại MCP (Claude Code: `/mcp`) hoặc mở lại ứng dụng.
 

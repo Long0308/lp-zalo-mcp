@@ -1,47 +1,73 @@
 # lp-zalo-mcp
 
-Cho Claude, Codex, VS Code, Cursor hoặc chương trình của bạn dùng tài khoản Zalo cá nhân của bạn: đọc và tóm tắt tin, gửi tin, @nhắc tên, đặt lịch nhắc việc, quản lý nhóm, tệp, bình chọn. Ghép tài khoản bằng mã QR. Cùng một bộ 153 hàm được mở ra theo hai chuẩn: MCP (`/mcp`) và REST (`/v1/...`). Danh sách đầy đủ ở [CHUC-NANG.md](CHUC-NANG.md).
+[![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-3E8914)](https://nodejs.org)
+[![MCP stdio và HTTP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%20HTTP-0B4FD9)](#-tích-hợp-ai-agent-mcp)
+[![REST OpenAPI 3.1](https://img.shields.io/badge/REST-OpenAPI%203.1-0B4FD9)](#rest)
+[![153 hàm Zalo](https://img.shields.io/badge/Zalo-153%20h%C3%A0m-5B9BF5)](CHUC-NANG.md)
+[![zca-js 2.4.0](https://img.shields.io/badge/zca--js-2.4.0-5C6795)](https://github.com/RFS-ADRENO/zca-js)
+[![Windows, Linux](https://img.shields.io/badge/ch%E1%BA%A1y%20tr%C3%AAn-Windows%20%C2%B7%20Linux-5C6795)](#cài-đặt)
+[![Giấy phép MIT](https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-MIT-0A2540)](LICENSE)
+
+Cho Claude, Codex, VS Code, Cursor, Hermes hoặc chương trình của bạn dùng tài khoản Zalo cá nhân của bạn: đọc và tóm tắt tin, gửi tin, @nhắc tên, đặt lịch nhắc việc, quản lý nhóm, tệp, bình chọn. Ghép tài khoản bằng mã QR. Cùng một bộ 153 hàm được mở ra theo hai chuẩn: MCP (`/mcp`) và REST (`/v1/...`).
 
 > **Đọc trước khi dùng.** Gói này chạy trên [zca-js](https://github.com/RFS-ADRENO/zca-js), một API **không chính thức**. Zalo có thể khoá tài khoản. Hãy dùng tài khoản phụ, gửi ít và đều.
 
-Hướng dẫn từng bước có hình: [docs/HUONG-DAN.pdf](docs/HUONG-DAN.pdf).
+**[Cài đặt](#cài-đặt)** · **[Đăng nhập](#đăng-nhập-zalo)** · **[Cách sử dụng](#cách-sử-dụng)** · **[Tích hợp AI Agent](#-tích-hợp-ai-agent-mcp)** · **[Kiến trúc](#kiến-trúc)** · **[Công nghệ](#công-nghệ)** · **[Cập nhật và gỡ](#quản-lý-và-cập-nhật)** · **[REST](#rest)** · **[An toàn](#an-toàn)**
 
-## Chạy lần đầu
+Hướng dẫn từng bước có hình: [docs/HUONG-DAN.pdf](docs/HUONG-DAN.pdf). Danh sách đủ 153 hàm: [CHUC-NANG.md](CHUC-NANG.md).
+
+## Cài đặt
 
 Cần Node.js 22 trở lên, không cần Git.
 
 ```bash
-npm install -g https://github.com/Long0308/lp-zalo-mcp/archive/refs/tags/v0.5.0.tar.gz
+npm install -g https://github.com/Long0308/lp-zalo-mcp/archive/refs/tags/v0.5.1.tar.gz
 lp-zalo-mcp setup
 ```
 
+PowerShell báo "running scripts is disabled" thì gõ `npm.cmd` và `lp-zalo-mcp.cmd`.
+
 Mỗi người chạy hai lệnh này **trên máy của mình** và quét QR bằng **tài khoản của mình**. Cổng, khoá và phiên Zalo nằm trong thư mục người dùng đó, không dùng chung với ai. `setup` không cần quyền quản trị và làm các việc sau:
 
-1. Chọn cổng trống từ 4930, bật cổng và cho tự chạy mỗi khi đăng nhập máy (Windows: thư mục Startup; macOS: LaunchAgent; Linux: systemd của người dùng; máy không có systemd, ví dụ Docker, thì cổng vẫn chạy nhưng sau khi khởi động lại máy phải chạy lại `setup`).
+1. Chọn cổng trống từ 4930, bật cổng và cho tự chạy mỗi khi đăng nhập máy.
 2. Tạo một khoá **chỉ đọc**, hạn 365 ngày.
-3. Nối vào các ứng dụng AI tìm thấy trên máy và chép skill cho chúng: Claude Code, Codex, VS Code, Cursor, Claude Desktop, Gemini CLI, Antigravity, OpenCode, Windsurf. Tệp cấu hình được sao lưu thành `.bak-lp-zalo-mcp` trước khi sửa. Tên `zalo` đã thuộc máy chủ khác thì giữ nguyên mục đó; đặt tên khác bằng `--mcp-name`.
-4. Mở trang quản lý trong trình duyệt: bấm **Lấy mã QR**, quét bằng Zalo trên điện thoại rồi bấm xác nhận.
+3. Nối vào các ứng dụng AI tìm thấy trên máy và chép skill cho chúng ([bảng bên dưới](#-tích-hợp-ai-agent-mcp)). Tệp cấu hình được sao lưu thành `.bak-lp-zalo-mcp` trước khi sửa. Tên `zalo` đã thuộc máy chủ khác thì giữ nguyên mục đó; đặt tên khác bằng `--mcp-name`.
+4. Mở trang quản lý trong trình duyệt để quét QR.
 
-Xong thì mở lại ứng dụng AI và hỏi thử: "đọc tin mới nhất trong nhóm …". Chạy lại `setup` để nâng cấp hoặc khi khoá hết hạn, không phải quét lại QR.
+| Hệ điều hành | Tự chạy bằng | Đã thử |
+|---|---|---|
+| Windows | thư mục Startup | trên máy thật |
+| Linux | systemd của người dùng; không có systemd thì khởi động lại máy phải chạy lại `setup` | trong Docker, không có systemd |
+| macOS | LaunchAgent | chưa |
 
-## Trang quản lý
+## Đăng nhập Zalo
 
-`lp-zalo-mcp open` mở trang này. Trang chỉ vào được từ chính máy đó.
-
-![Trang quản lý: tài khoản, quyền gửi, ứng dụng AI, lịch nhắc](docs/trang-quan-ly.png)
-
-| Phần | Làm được |
-|---|---|
-| Tài khoản | quét QR để đăng nhập, xem đang dùng tài khoản nào, đăng xuất |
-| Quyền gửi | chọn nhóm hoặc người mà agent được gửi vào; bỏ quyền có hiệu lực ngay |
-| Ứng dụng AI | ứng dụng nào đã nối, skill mới hay cũ; nối, gỡ, cập nhật skill |
-| Lịch nhắc | lịch đang chạy, lượt kế, kết quả lượt trước; xoá lịch |
-
-Khi chưa đăng nhập, trang hiện mã QR:
+1. Trên trang quản lý, bấm **Lấy mã QR**. Trang không tự mở thì chạy `lp-zalo-mcp login`.
+2. Mở Zalo trên điện thoại, quét mã, rồi bấm xác nhận trên điện thoại.
+3. Trang hiện **Đang đăng nhập** kèm tên bạn. Mở lại ứng dụng AI để dùng.
 
 ![Mã QR đăng nhập trên trang quản lý](docs/trang-qr.png)
 
-## Gửi tin và nhắc việc
+Cổng không hỏi mật khẩu hay OTP. Phiên được giữ trong `~/.lp-zalo-mcp`, nên khởi động lại máy không phải quét lại.
+
+Cổng giữ chỗ của Zalo trên **trình duyệt**, tách với điện thoại và Zalo Desktop. Khi cổng đang chạy, đừng mở `chat.zalo.me` bằng tài khoản đó: bên mở sau sẽ ngắt bên mở trước. Nếu bị ngắt, cổng dừng lại chứ không giành lại phiên.
+
+## Cách sử dụng
+
+Nói với AI bằng lời thường. Không cần nhớ tên hàm.
+
+| Muốn | Nói |
+|---|---|
+| Tóm tắt | "Tóm tắt nhóm Dự án từ sáng tới giờ, ai đang chờ tôi trả lời?" |
+| Tìm | "Ai trong nhóm Dự án gửi bản vẽ tầng 3, lúc nào?" |
+| Gửi và gắn tên | "Gửi vào nhóm Dự án: @An nộp báo cáo giúp nhé." |
+| Gửi tệp | "Gửi tệp bao-cao.pdf vào nhóm Dự án." |
+| Nhắc định kỳ | "16:30 thứ Hai đến thứ Sáu, nhắc @An trong nhóm Dự án nộp báo cáo ngày." |
+| Bình chọn | "Tạo bình chọn trong nhóm Dự án: họp thứ Tư hay thứ Năm?" |
+| Thu hồi | "Thu hồi các tin tôi vừa gửi nhầm từ 15:40 tới 16:00." |
+| Kiểm bảo mật | "Cài đặt nhóm Dự án có chỗ nào hở không?" |
+
+### Cho phép gửi
 
 Mới cài thì agent chỉ đọc. Muốn agent gửi được vào đâu thì cấp quyền chỗ đó, bằng một trong hai cách:
 
@@ -72,11 +98,7 @@ Câu hỏi hiện ở đâu:
 
 Không trả lời trong 5 phút thì cổng không làm gì.
 
-Sau đó nói với agent bằng lời thường:
-
-- "Gửi vào nhóm Dự án: @An nộp báo cáo giúp nhé."
-- "16:30 thứ Hai đến thứ Sáu, nhắc @An trong nhóm Dự án nộp báo cáo ngày."
-- "Xem các lịch nhắc đang chạy", "bỏ lịch nhắc An".
+### Nhắc việc
 
 Có hai kiểu nhắc:
 
@@ -89,22 +111,182 @@ Có hai kiểu nhắc:
 
 Lịch dùng quyền của khoá đã đặt nó: bỏ quyền gửi, thu hồi khoá hoặc đăng xuất thì lịch ngừng gửi. Tối đa 50 lịch.
 
-## Lệnh
+## 🤖 Tích hợp AI Agent (MCP)
+
+`setup` tự nối các ứng dụng dưới đây khi tìm thấy trên máy. Bạn chỉ cần mở lại ứng dụng. Mọi ứng dụng dùng chung một cổng, một phiên Zalo.
+
+| Ứng dụng | MCP được ghi vào | Skill được chép vào |
+|---|---|---|
+| Claude Code | `~/.claude.json` | `~/.claude/skills/lp-zalo-mcp` |
+| Claude Desktop | `claude_desktop_config.json` | tải lên bằng tay, xem [bên dưới](#claude-desktop) |
+| Codex | `~/.codex/config.toml` | `~/.codex/skills/lp-zalo-mcp` |
+| VS Code (Copilot) | `mcp.json` của người dùng | `~/.copilot/skills/lp-zalo-mcp` |
+| Cursor | `~/.cursor/mcp.json` | `~/.cursor/skills/lp-zalo-mcp` |
+| Gemini CLI | `~/.gemini/settings.json` | `~/.gemini/skills/lp-zalo-mcp` |
+| Antigravity | `~/.gemini/config/mcp_config.json` | `~/.gemini/antigravity/skills/lp-zalo-mcp` |
+| OpenCode | `~/.config/opencode/opencode.json` | `~/.config/opencode/skills/lp-zalo-mcp` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` | `~/.codeium/windsurf/skills/lp-zalo-mcp` |
+| Hermes | `config.yaml` của Hermes | `skills/lp-zalo-mcp` của Hermes; **không tự nối**, xem [bên dưới](#hermes) |
+
+MCP cho AI công cụ để làm việc với Zalo. Skill dạy nó dùng cho đúng: hỏi trước khi gửi, tìm đúng nhóm, chọn đúng kiểu nhắc. Không có skill thì công cụ vẫn chạy.
+
+Cài thêm ứng dụng sau này thì chạy lại `lp-zalo-mcp setup`, hoặc mở trang quản lý và bấm **Nối**.
+
+### Claude Code
+
+Đã được `setup` nối cho mọi dự án. Trong phiên đang mở, gõ `/mcp` để kết nối lại.
+
+Muốn khai bằng tay:
+
+```bash
+claude mcp add -s user zalo -- lp-zalo-mcp mcp          # macOS, Linux
+claude mcp add -s user zalo -- cmd /c lp-zalo-mcp mcp   # Windows
+```
+
+Muốn khai cho riêng một dự án thì đặt tệp `.mcp.json` ở gốc dự án. Trên Windows:
+
+```json
+{ "mcpServers": { "zalo": { "command": "cmd", "args": ["/c", "lp-zalo-mcp", "mcp"] } } }
+```
+
+Trên macOS và Linux:
+
+```json
+{ "mcpServers": { "zalo": { "command": "lp-zalo-mcp", "args": ["mcp"] } } }
+```
+
+Tệp này không chứa khoá nên đưa vào Git được. Mỗi người trong nhóm vẫn tự cài và dùng Zalo của mình.
+
+### Claude Desktop
+
+**Phần MCP** do `setup` nối. Thoát hẳn Claude Desktop rồi mở lại.
+
+**Phần skill** phải tải lên bằng tay, một lần:
+
+1. Tải [lp-zalo-mcp-skill.zip](https://github.com/Long0308/lp-zalo-mcp/raw/main/docs/lp-zalo-mcp-skill.zip), không cần giải nén.
+2. Trong Claude, mở **Settings → Capabilities**, bật **Code execution and file creation**.
+3. Mở **Plugins → Add → Upload plugin** và chọn tệp ZIP. Bản Claude cũ hơn: **Customize → Skills → + → Create skill → Upload a skill**.
+
+Skill tải lên gắn với tài khoản Claude của bạn. Công cụ Zalo thì chỉ có trên máy đã cài, nên Claude trên web và điện thoại không dùng được Zalo qua gói này.
+
+### Codex
+
+Đã được `setup` nối. Muốn khai bằng tay:
+
+```bash
+codex mcp add zalo -- lp-zalo-mcp mcp          # macOS, Linux
+codex mcp add zalo -- cmd /c lp-zalo-mcp mcp   # Windows
+```
+
+### Hermes
+
+Hermes nối được, nhưng `setup` cố ý không tự nối: Hermes trò chuyện với người khác qua Telegram, WhatsApp…, nên nối rồi thì **ai nhắn được cho Hermes cũng hỏi được tin Zalo của bạn**. Giới hạn người được nhắn cho Hermes trước, rồi chạy `lp-zalo-mcp open` và bấm **Nối** ở dòng Hermes. Trang ghi mục này vào `config.yaml` (giữ nguyên ghi chú, có sao lưu) và chép skill. Khởi động lại Hermes để nhận.
+
+Đây là đường một chiều: Hermes đọc và gửi Zalo khi được yêu cầu. Gói này chưa có bộ chuyển để người khác nhắn Zalo rồi Hermes tự trả lời.
+
+### Ứng dụng khác
+
+Ứng dụng nào nhận MCP kiểu stdio thì khai lệnh `lp-zalo-mcp mcp`; lệnh tự đọc cổng và khoá của `setup`. Trên Windows, ứng dụng không chạy được tệp `.cmd` thì khai `cmd` với tham số `/c lp-zalo-mcp mcp` như ở trên.
+
+Ứng dụng chỉ nhận MCP qua HTTP thì dùng `http://127.0.0.1:4930/mcp` với một [khoá riêng](#tạo-khoá-cho-từng-nơi-dùng) trong header `Authorization: Bearer …`. Đường này không có hộp hỏi trên trang quản lý, nên chỉ cấp mức `read` cho agent bạn chưa tin:
+
+```bash
+codex mcp add zalo --url http://127.0.0.1:4930/mcp --bearer-token-env-var LP_ZALO_KEY
+```
+
+## Kiến trúc
+
+```mermaid
+flowchart TB
+  subgraph PC["Máy của bạn"]
+    direction TB
+    A["Claude Code · Claude Desktop · Codex<br/>VS Code · Cursor · Windsurf<br/>Gemini CLI · Antigravity · OpenCode · Hermes"]
+    B["Chương trình của bạn"]
+    W["Trang quản lý<br/>QR · quyền gửi · ứng dụng · lịch"]
+    M["lp-zalo-mcp mcp<br/>(stdio, mỗi ứng dụng một tiến trình)"]
+    subgraph G["Cổng 127.0.0.1:4930, chạy một bản duy nhất"]
+      direction TB
+      K["Kiểm khoá, mức quyền, hội thoại được phép"]
+      H["Hỏi chủ tài khoản<br/>khi xin quyền, xoá, thu hồi"]
+      Q["Xếp hàng lệnh ghi · sổ tin · lịch nhắc"]
+      Z["zca-js: một phiên Zalo"]
+      K --> H --> Q --> Z
+    end
+    A -->|MCP| M
+    M -->|HTTP nội bộ| K
+    B -->|REST /v1 hoặc MCP /mcp| K
+    W <--> G
+  end
+  P["Zalo trên điện thoại"] -.->|quét QR một lần| W
+  Z <--> S["Máy chủ Zalo"]
+
+  classDef app fill:#F7FAFD,stroke:#5B9BF5,color:#0A2540
+  classDef core fill:#FFFFFF,stroke:#0B4FD9,color:#0A2540
+  classDef out fill:#FFFFFF,stroke:#5C6795,color:#0A2540
+  class A,B,W,M app
+  class K,H,Q,Z core
+  class P,S out
+```
+
+- **Một phiên, nhiều agent.** Zalo chỉ cho một phiên web mỗi tài khoản. Cổng giữ phiên đó, các ứng dụng nối vào cổng chứ không tự đăng nhập.
+- **Một sổ hàm.** REST, OpenAPI, công cụ MCP và `CHUC-NANG.md` đều sinh ra từ `src/functions.js` và `src/functions-more.js`, nên không lệch nhau.
+- **Agent không tự duyệt cho mình.** Câu hỏi đi từ cổng tới bạn, câu trả lời đi thẳng về cổng.
+- **Không có máy chủ trung gian.** Cổng chỉ nói chuyện với Zalo. Gói này không gửi dữ liệu về cho tác giả.
+
+| Tệp trong `src/` | Vai trò |
+|---|---|
+| `server.js`, `openapi.js` | HTTP: REST, MCP qua HTTP, trang quản lý |
+| `mcp.js`, `consent.js` | công cụ MCP, câu hỏi xin đồng ý |
+| `core.js`, `keys.js`, `validate.js` | kiểm quyền, kiểm tham số, xếp hàng lệnh ghi, lọc số điện thoại |
+| `functions.js`, `functions-more.js` | 153 hàm Zalo |
+| `session.js`, `store.js`, `sent.js` | phiên Zalo, sổ tin trong bộ nhớ, khoá thu hồi |
+| `schedules.js` | lịch gửi tin |
+| `setup.js`, `agents.js` | cài đặt, tự chạy, nối các ứng dụng AI |
+| `embed.js` | nhúng vào ứng dụng Node.js đã có sẵn phiên zca-js |
+
+## Công nghệ
+
+| Phần | Dùng | Ghi chú |
+|---|---|---|
+| Nền | Node.js 22+, JavaScript (ES modules) | không có bước build |
+| Zalo | [zca-js](https://github.com/RFS-ADRENO/zca-js) 2.4.0 | API không chính thức, giấy phép MIT |
+| MCP | [@modelcontextprotocol/sdk](https://github.com/modelcontextprotocol/typescript-sdk) 1.32.3 | stdio và Streamable HTTP; hộp hỏi dùng *elicitation* |
+| REST | `node:http`, OpenAPI 3.1 | không dùng framework |
+| Trang quản lý | một tệp HTML | không tải gì từ bên ngoài |
+| Lưu trữ | tệp JSON trong `~/.lp-zalo-mcp` | không cần cơ sở dữ liệu; khoá lưu dạng SHA-256 |
+| Kiểm thử | `node --test` | không cần tài khoản Zalo thật |
+
+Chỉ có hai phụ thuộc trực tiếp là zca-js và MCP SDK. Phiên bản của mọi thư viện được khoá trong `npm-shrinkwrap.json`.
+
+## Trang quản lý
+
+`lp-zalo-mcp open` mở trang này. Trang chỉ vào được từ chính máy đó.
+
+![Trang quản lý: tài khoản, quyền gửi, ứng dụng AI, lịch nhắc](docs/trang-quan-ly.png)
+
+| Phần | Làm được |
+|---|---|
+| Tài khoản | quét QR để đăng nhập, xem đang dùng tài khoản nào, đăng xuất |
+| Quyền gửi | chọn nhóm hoặc người mà agent được gửi vào; bỏ quyền có hiệu lực ngay |
+| Ứng dụng AI | ứng dụng nào đã nối, skill mới hay cũ; nối, gỡ, cập nhật skill |
+| Lịch nhắc | lịch đang chạy, lượt kế, kết quả lượt trước; xoá lịch |
+
+## Quản lý và cập nhật
 
 | Muốn | Lệnh | Sau đó |
 |---|---|---|
 | Xem tình trạng | `lp-zalo-mcp status` | tài khoản, ứng dụng đã nối, tự chạy hay không |
-| Đăng nhập | `lp-zalo-mcp login` | mở trang quản lý để quét QR |
+| Mở trang quản lý | `lp-zalo-mcp open` | trong trình duyệt của máy đó |
+| Cập nhật | `npm install -g <địa chỉ bản mới>`, rồi `lp-zalo-mcp setup` | giữ nguyên phiên, quyền gửi, lịch; skill được chép lại |
+| Khoá hết hạn (365 ngày) | `lp-zalo-mcp setup` | không phải quét lại QR |
 | Đăng xuất, đổi tài khoản | `lp-zalo-mcp logout` (hoặc nút trên trang), rồi `login` | Zalo huỷ phiên; phiên, sổ tin và lịch nhắc trên máy bị xoá. Lần quét mới chỉ xem được tin từ lúc quét |
 | Ngừng dùng, giữ phiên | `lp-zalo-mcp uninstall` | dừng cổng, gỡ khỏi mọi ứng dụng; cài lại không phải quét QR |
-| Bỏ hẳn | `lp-zalo-mcp uninstall --logout`, rồi `npm uninstall -g lp-zalo-mcp` | xoá thêm thư mục `~/.lp-zalo-mcp` nếu muốn |
+| Bỏ hẳn | `lp-zalo-mcp uninstall --logout`, rồi `npm uninstall -g lp-zalo-mcp` | xoá thêm thư mục `~/.lp-zalo-mcp` và các thư mục skill nếu muốn |
 | Mất máy | đăng xuất phiên web trong Zalo trên điện thoại | phiên trên máy đó hết dùng được |
 
-Gỡ MCP khỏi một ứng dụng **không** đăng xuất Zalo: cổng vẫn chạy và vẫn nhận tin. Lỗi khi chạy ngầm ghi ở `~/.lp-zalo-mcp/gateway.log`.
+Địa chỉ của từng bản nằm ở trang [Tags](https://github.com/Long0308/lp-zalo-mcp/tags): bản `vX.Y.Z` là `https://github.com/Long0308/lp-zalo-mcp/archive/refs/tags/vX.Y.Z.tar.gz`. Gói này không có trên npm; gói trùng tên ở nơi khác không phải của dự án này.
 
-Không muốn cài tự động thì chạy `lp-zalo-mcp start` rồi mở địa chỉ nó in ra (mở được một lần, trong 10 phút). Mới chạy thật trên Windows; phần tự chạy của macOS và Linux chưa thử trên máy thật.
-
-Cổng giữ chỗ của Zalo trên **trình duyệt**, tách với điện thoại và Zalo Desktop. Khi cổng đang chạy, đừng mở `chat.zalo.me` bằng tài khoản đó: bên mở sau sẽ ngắt bên mở trước. Nếu bị ngắt, cổng dừng lại chứ không giành lại phiên.
+Gỡ MCP khỏi một ứng dụng **không** đăng xuất Zalo: cổng vẫn chạy và vẫn nhận tin. Lỗi khi chạy ngầm ghi ở `~/.lp-zalo-mcp/gateway.log`. Không muốn cài tự động thì chạy `lp-zalo-mcp start` rồi mở địa chỉ nó in ra (mở được một lần, trong 10 phút).
 
 ## Tạo khoá cho từng nơi dùng
 
@@ -126,34 +308,6 @@ lp-zalo-mcp key revoke <id>
 | `owner` | ghép và gỡ tài khoản |
 
 Các mức không bao gồm nhau: cần cả đọc lẫn gửi thì khai `read,send`. `--threads` giới hạn khoá trong vài hội thoại. Khoá chỉ hiện một lần; trên đĩa chỉ có mã băm.
-
-## Nối vào agent
-
-`setup` đã nối các ứng dụng nó tìm thấy. Với ứng dụng khác trên cùng máy, khai lệnh `lp-zalo-mcp mcp`; lệnh này tự đọc cổng và khoá của `setup`. Phần dưới dành cho khi tự nối bằng tay.
-
-Đặt khoá vào biến môi trường `LP_ZALO_KEY` trước, đừng dán thẳng vào tệp cấu hình.
-
-**Claude Code**
-```bash
-claude mcp add --transport http zalo http://127.0.0.1:4930/mcp --header "Authorization: Bearer $LP_ZALO_KEY"
-```
-Lệnh này ghi giá trị khoá vào cấu hình của Claude. Muốn tránh, dùng cách stdio bên dưới.
-
-**Codex**
-```bash
-codex mcp add zalo --url http://127.0.0.1:4930/mcp --bearer-token-env-var LP_ZALO_KEY
-```
-
-**Hermes** (`~/.hermes/config.yaml`)
-```yaml
-mcp_servers:
-  zalo:
-    url: http://127.0.0.1:4930/mcp
-    headers:
-      Authorization: "Bearer ${LP_ZALO_KEY}"
-```
-
-**Chương trình chỉ hỗ trợ stdio**: chạy lệnh `lp-zalo-mcp mcp` với `LP_ZALO_URL` và `LP_ZALO_KEY`, hoặc `LP_ZALO_KEY_FILE` trỏ tới tệp chứa khoá để khoá không nằm trong cấu hình. Lệnh này chỉ nối tới cổng đang chạy, không mở thêm phiên Zalo, nên nhiều agent dùng chung một tài khoản được.
 
 ## REST
 

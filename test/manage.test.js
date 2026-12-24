@@ -6,6 +6,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 
 import { FILE, render } from "../scripts/chuc-nang.mjs";
+import * as zip from "../scripts/skill-zip.mjs";
 import { Agents, CLI } from "../src/agents.js";
 import { Core } from "../src/core.js";
 import { Keys } from "../src/keys.js";
@@ -222,6 +223,39 @@ test("không có lệnh claude, codex trong PATH: sửa thẳng tệp, giữ m�
   assert.equal(fs.readFileSync(ct, "utf8").replace(/\n+/g, "\n"), `${toml}[mcp_servers.zalo-khac]\ncommand = "b"\n`.replace(/\n+/g, "\n"));
 });
 
+test("Hermes: sửa đúng khối mcp_servers trong YAML, giữ ghi chú và mục khác, gỡ sạch; kiểu viết lạ thì không đụng", async () => {
+  const HERMES_HOME = path.join(dir, "hermes"), f = path.join(HERMES_HOME, "config.yaml");
+  fs.mkdirSync(HERMES_HOME, { recursive: true });
+  const a = new Agents({ home: 'C:\\Người "Dùng"', user: path.join(dir, "h-user"), customHome: true, vars: { HERMES_HOME } });
+  const me = () => a.list().find((x) => x.id === "hermes");
+  const other = "  # ghi chú\n  khac:\n    command: npx\n    args:\n    - -y\n\n    env: {K: giữ}\n";
+  for (const [name, before, after] of [
+    ["có mục khác", `model: x\nmcp_servers:\n${other}\n# sau\ndisplay:\n  zalo: 1\n`],
+    ["thụt 4, CRLF", "mcp_servers:   # chú thích\r\n    khac:\r\n        url: http://a\r\nz: 1\r\n"],
+    ["chưa có khối", "model: x\n", "model: x\nmcp_servers: {}\n"],
+    ["khối rỗng", "mcp_servers: {}\nz: 1\n"],
+    ["tệp trống", "", "mcp_servers: {}\n"],
+  ]) {
+    fs.writeFileSync(f, before);
+    assert.deepEqual([me().state, me().byHand], ["none", true], name);
+    assert.ok((await a.connect("hermes")).ok, name);
+    if (process.env.LPZ_KEEP) fs.copyFileSync(f, path.join(process.env.LPZ_KEEP, `${name}.yaml`));
+    assert.deepEqual([me().state, me().names, me().skill], ["connected", ["zalo"], "current"], name);
+    assert.ok((await a.disconnect("hermes")).ok, name);
+    assert.equal(fs.readFileSync(f, "utf8"), after ?? before, name);
+  }
+  // Hermes tự ghi lại tệp theo kiểu của nó: danh sách xuống dòng, chuỗi dài bị ngắt
+  fs.writeFileSync(f, `mcp_servers:\n  khac:\n    url: http://a\n  zalo-2:\n    args:\n    - ${CLI}\n    - mcp\n    command: node\nz: 1\n`);
+  assert.deepEqual(me().names, ["zalo-2"]);
+  await a.disconnect("hermes");
+  assert.equal(fs.readFileSync(f, "utf8"), "mcp_servers:\n  khac:\n    url: http://a\nz: 1\n");
+  for (const [text, state] of [["mcp_servers:\n  zalo:\n    command: ssh\n", "name_taken"], ["mcp_servers: {a: {url: b}}\n", "unreadable"], ["mcp_servers:\n- a\n", "none"]]) {
+    fs.writeFileSync(f, text);
+    if (state !== "none") { assert.equal(me().state, state); assert.equal((await a.connect("hermes")).ok, false); }
+    if (state !== "none") assert.equal(fs.readFileSync(f, "utf8"), text);
+  }
+});
+
 test("nhắc hẹn của Zalo lặp được; CHUC-NANG.md khớp sổ hàm", async () => {
   const b = await boot("r");
   b.keys.setWriteThreads(b.agent.id, [G]);
@@ -229,6 +263,7 @@ test("nhắc hẹn của Zalo lặp được; CHUC-NANG.md khớp sổ hàm", as
   assert.equal(r.body.repeat, 2);
   b.done();
   assert.ok(fs.readFileSync(FILE, "utf8").replace(/\r\n/g, "\n") === render(), "chạy: node scripts/chuc-nang.mjs");
+  assert.ok(fs.readFileSync(zip.FILE).equals(zip.render()), "chạy: node scripts/skill-zip.mjs");
 });
 
 test("mở trang quản lý bằng mã dùng một lần: khoá chủ không nằm trong địa chỉ", async () => {

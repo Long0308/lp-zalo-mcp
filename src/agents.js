@@ -15,7 +15,8 @@ const appData = (user) => ({ win32: process.env.APPDATA ?? path.join(user, "AppD
 function apps(user, vars) {
   const u = (...p) => path.join(user, ...p), d = (...p) => path.join(appData(user), ...p);
   // Claude Code và Codex cho đặt thư mục riêng. Đọc nhầm tệp thì "mcp add" ghi đè mục trùng tên mà không hay.
-  const { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex = u(".codex") } = vars;
+  const { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex = u(".codex"), LOCALAPPDATA: local = u("AppData", "Local") } = vars;
+  const hermes = vars.HERMES_HOME || (process.platform === "win32" ? path.join(local, "hermes") : u(".hermes"));
   return [
     { id: "claude", label: "Claude Code", cli: "claude", file: claude ? path.join(claude, ".claude.json") : u(".claude.json"), root: "mcpServers", skills: [claude || u(".claude")] },
     { id: "codex", label: "Codex", cli: "codex", file: path.join(codex, "config.toml"), skills: [codex, u(".agents")] },
@@ -26,6 +27,8 @@ function apps(user, vars) {
     { id: "antigravity", label: "Antigravity", file: u(".gemini", "config", "mcp_config.json"), root: "mcpServers", skills: [u(".gemini", "antigravity")] },
     { id: "opencode", label: "OpenCode", file: u(".config", "opencode", "opencode.json"), root: "mcp", oneLine: true, skills: [u(".config", "opencode")] },
     { id: "windsurf", label: "Windsurf", file: u(".codeium", "windsurf", "mcp_config.json"), root: "mcpServers", skills: [u(".codeium", "windsurf")] },
+    // Hermes trò chuyện được với người khác qua Telegram, WhatsApp…, nối vào là họ hỏi được tin Zalo của chủ ⇒ setup không tự nối.
+    { id: "hermes", label: "Hermes", file: path.join(hermes, "config.yaml"), byHand: true, skills: [hermes] },
   ];
 }
 
@@ -48,9 +51,34 @@ function run(cmd, args) {
 }
 
 const slash = (s) => s.replace(/\\+/g, "/").toLowerCase();
-const mine = (text) => slash(text).includes(slash(CLI));
+const flat = (s) => slash(s).replace(/\s+/g, " "); // YAML ngắt dòng ở dấu cách khi chuỗi dài
+const mine = (text) => flat(text).includes(flat(CLI));
 
 const TOML = /^\[mcp_servers\.("?)([^\]".]+)\1\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/gm;
+
+// Khối mcp_servers trong YAML, sửa theo dòng để giữ ghi chú và phần còn lại của tệp. Kiểu viết lạ thì ném lỗi, không đoán.
+function yamlServers(text) {
+  const lines = text.split(/\r?\n/);
+  const at = lines.findIndex((l) => /^(["']?)mcp_servers\1\s*:/.test(l));
+  if (at < 0) return { lines, at, indent: "  ", items: [] };
+  const rest = lines[at].replace(/^[^:]*:/, "").replace(/\s#.*$/, "").trim();
+  if (rest && !["{}", "null", "~"].includes(rest)) throw new Error("mcp_servers viết trên một dòng");
+  const items = [];
+  let indent = null, end = at + 1;
+  for (; end < lines.length; end++) {
+    const l = lines[end];
+    if (!l.trim() || /^\s*#/.test(l)) continue;
+    const pad = /^\s*/.exec(l)[0];
+    if (!pad) break;
+    indent ??= pad;
+    if (pad.length > indent.length) continue;
+    const m = /^("([^"]+)"|'([^']+)'|[^\s"'#][^:]*?)\s*:(\s|$)/.exec(l.slice(pad.length));
+    if (pad !== indent || !m) throw new Error("mcp_servers thụt dòng lạ");
+    items.push({ name: m[2] ?? m[3] ?? m[1], from: end });
+  }
+  items.forEach((x, i) => { x.to = items[i + 1]?.from ?? end; while (x.to > x.from + 1 && /^(\s*|\s*#.*)$/.test(lines[x.to - 1])) x.to--; });
+  return { lines, at, indent: indent ?? "  ", items, empty: rest };
+}
 
 // name → mục của gói này hay không. Tệp không đọc được thì ném lỗi, không đoán.
 function entries(app) {
@@ -58,6 +86,10 @@ function entries(app) {
   const text = fs.readFileSync(app.file, "utf8").replace(/^\ufeff/, "");
   if (app.id === "codex") {
     return new Map([...text.matchAll(TOML)].map((m) => [m[2], mine(m[3])]));
+  }
+  if (app.id === "hermes") {
+    const y = yamlServers(text);
+    return new Map(y.items.map((x) => [x.name, mine(y.lines.slice(x.from, x.to).join("\n"))]));
   }
   const j = text.trim() ? JSON.parse(text) : {};
   return new Map(Object.entries(j[app.root] ?? {}).map(([k, v]) => [k, mine(JSON.stringify(v))]));
@@ -102,7 +134,7 @@ export class Agents {
       } catch { state = "unreadable"; }
       const copies = a.skills.filter((d) => fs.existsSync(d)).map((d) => path.join(d, "skills", ID, "SKILL.md"));
       const same = (f) => fs.existsSync(f) && fs.readFileSync(f).equals(fs.readFileSync(SKILL));
-      return { id: a.id, label: a.label, state, names, skill: !copies.length ? "unsupported" : copies.every(same) ? "current" : copies.some((f) => fs.existsSync(f)) ? "old" : "missing" };
+      return { id: a.id, label: a.label, state, names, byHand: !!a.byHand, skill: !copies.length ? "unsupported" : copies.every(same) ? "current" : copies.some((f) => fs.existsSync(f)) ? "old" : "missing" };
     });
   }
 
@@ -122,6 +154,15 @@ export class Agents {
     } else if (a.id === "codex") {
       const q = JSON.stringify; // chuỗi JSON cũng là chuỗi TOML hợp lệ
       rewrite(a, (t) => `${t.trimEnd()}\n\n[mcp_servers.${this.name}]\ncommand = ${q(process.execPath)}\nargs = [${q(CLI)}, "mcp"]\n${env.length ? `env = { ${env.map(([k, v]) => `${k} = ${q(v)}`).join(", ")} }\n` : ""}`.trimStart());
+    } else if (a.id === "hermes") {
+      const entry = JSON.stringify({ command: process.execPath, args: [CLI, "mcp"], ...(this.env && { env: this.env }) }); // JSON cũng là YAML hợp lệ
+      rewrite(a, (t) => {
+        const nl = t.includes("\r\n") ? "\r\n" : "\n", y = yamlServers(t), line = `${y.indent}${this.name}: ${entry}`;
+        if (y.at < 0) return `${t.trimEnd()}${t.trim() ? nl : ""}mcp_servers:${nl}${line}${nl}`;
+        if (y.empty) y.lines[y.at] = "mcp_servers:";
+        y.lines.splice(y.at + 1, 0, line);
+        return y.lines.join(nl);
+      });
     } else {
       edit(a, (m) => {
         m[this.name] = a.oneLine ? { type: "local", command: [process.execPath, CLI, "mcp"], enabled: true, ...(this.env && { environment: this.env }) }
@@ -141,8 +182,14 @@ export class Agents {
     } else if (a.id === "codex") {
       // Lệnh codex ghi biến môi trường thành bảng con [mcp_servers.<tên>.env]; bỏ sót thì Codex không đọc được cả tệp.
       rewrite(a, (t) => t.replace(/^\[mcp_servers\.([^\]]+)\][\s\S]*?(?=^\[|(?![\s\S]))/gm, (m, key) => (names.some((n) => [n, `"${n}"`].some((x) => key === x || key.startsWith(`${x}.`))) ? "" : m)));
-    }
-    else edit(a, (m) => { for (const n of names) delete m[n]; });
+    } else if (a.id === "hermes") {
+      rewrite(a, (t) => {
+        const y = yamlServers(t);
+        for (const x of y.items.filter((i) => names.includes(i.name)).reverse()) y.lines.splice(x.from, x.to - x.from);
+        if (y.items.length === names.length) y.lines[y.at] = "mcp_servers: {}";
+        return y.lines.join(t.includes("\r\n") ? "\r\n" : "\n");
+      });
+    } else edit(a, (m) => { for (const n of names) delete m[n]; });
     return { ok: true, message: `đã gỡ "${names.join(", ")}"` };
   }
 
