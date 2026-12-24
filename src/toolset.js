@@ -3,7 +3,7 @@
 import { coerceQuery, validate } from "./validate.js";
 import { asksFirst } from "./consent.js";
 
-const OWN = new Set(["get_account", "list_threads", "list_messages", "search_messages", "list_groups", "list_friends", "list_group_members", "list_group_history",
+const OWN = new Set(["get_account", "list_threads", "list_messages", "search_messages", "view_image", "list_groups", "list_friends", "list_group_members", "list_group_history",
   "send_message", "send_files", "create_schedule", "create_reminder"]);
 const GROUPS = { read: ["zalo_read", "Các việc chỉ đọc khác"], send: ["zalo_send", "Các việc gửi và sửa khác bằng tài khoản này"],
   admin: ["zalo_manage", "Quản lý nhóm, bạn bè, hồ sơ, cài đặt"], danger: ["zalo_danger", "Việc KHÔNG hoàn tác được"] };

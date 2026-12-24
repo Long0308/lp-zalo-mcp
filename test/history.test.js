@@ -153,7 +153,7 @@ test("giữ theo số ngày; đổi tài khoản không thấy tin của nhau; t
   x.say(G, "5300000004", "chỉ trong bộ nhớ");
   assert.equal((await x.call("search_messages", { q: "bộ nhớ" })).items.length, 1);
   assert.equal(x.core.setHistory({ on: true }).messages, 0);
-  assert.deepEqual(x.conf.history, { on: true, days: 10 });
+  assert.deepEqual(x.conf.history, { on: true, days: 10, images: false });
 });
 
 const phone = (o = {}) => ({ msgId: "5400000001", cliMsgId: "77", uidFrom: U, ts: Date.now() - 5000, msgType: 1, status: 4, content: "tin cũ trên điện thoại", ...o });

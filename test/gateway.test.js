@@ -286,6 +286,11 @@ test("sổ kiểm có dòng ghi dở vẫn đọc được", async () => {
   assert.equal((await http("GET", "/v1/security/audit-log?limit=5")).status, 200);
 });
 
+test("danh sách nhóm: gọn, có tổng số thật dù chỉ xin một dòng", async () => {
+  assert.deepEqual((await http("GET", "/v1/groups?limit=1")).body, { total: 2, items: [{ groupId: G, name: `Nhóm ${G}`, totalMember: 2 }] });
+  assert.ok((await http("GET", `/v1/groups/${G}`)).body.setting);
+});
+
 test("OpenAPI phủ đủ hàm", async () => {
   const d = (await http("GET", "/v1/openapi.json")).body;
   assert.equal(Object.values(d.paths).flatMap((p) => Object.keys(p)).length, FUNCTIONS.length);
@@ -309,7 +314,7 @@ async function mcpFlow(transport, n) {
   assert.match(await say("zalo_read", { action: "send_message", args: { threadId: G, text: "x" } }), /^true unknown_tool/);
   } finally { await c.close(); }
 }
-const reads = ["get_account", "list_friends", "list_group_history", "list_group_members", "list_groups", "list_messages", "list_threads", "search_messages", "zalo_read"];
+const reads = ["get_account", "list_friends", "list_group_history", "list_group_members", "list_groups", "list_messages", "list_threads", "search_messages", "view_image", "zalo_read"];
 
 test("MCP qua HTTP: khoá đọc chỉ thấy và chỉ gọi được hàm đọc", async () => {
   await mcpFlow(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${K.read}` } } }), reads);

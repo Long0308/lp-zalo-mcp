@@ -19,7 +19,7 @@
   .n { display:inline-flex; align-items:center; justify-content:center; width:23px; height:23px; border-radius:50%; background:var(--bad); color:#fff; font:700 11pt/1 "Segoe UI",sans-serif; }
   .shot .n { position:absolute; transform:translate(-50%,-50%); box-shadow:0 0 0 2px #fff; }
   .num td:first-child, .num th:first-child { width:38px; text-align:center; }
-  .two { display:grid; grid-template-columns:76mm 1fr; gap:7mm; align-items:start; } .two .shot { margin:0; width:100%; } .two table { margin:0; }
+  .two { display:grid; grid-template-columns:69mm 1fr; gap:7mm; align-items:start; } .two .shot { margin:0; width:100%; } .two table { margin:0; }
 </style>
 
 <div class="page">
@@ -36,7 +36,7 @@
 <h2>Phần 1. Cài đặt</h2>
 <ol>
   <li>Cài <b>Node.js 24 LTS</b> từ nodejs.org (từ 24.24.0; bản cũ hơn thiếu bản vá bảo mật nên cổng không chạy). Cài xong thì mở cửa sổ lệnh mới: PowerShell trên Windows, Terminal trên macOS và Linux.</li>
-  <li>Chép lệnh này vào, bấm Enter, đợi chạy xong:<pre>npm install -g https://github.com/Long0308/lp-zalo-mcp/archive/refs/tags/v0.6.1.tar.gz</pre></li>
+  <li>Chép lệnh này vào, bấm Enter, đợi chạy xong:<pre>npm install -g https://github.com/Long0308/lp-zalo-mcp/releases/latest/download/lp-zalo-mcp.tgz</pre></li>
   <li>Chạy lệnh thứ hai. Lệnh này nối Zalo vào các ứng dụng AI trên máy, <b>chép skill</b> cho chúng rồi mở trang quản lý:<pre>lp-zalo-mcp setup</pre></li>
   <li>Đọc kết quả. Mỗi ứng dụng tìm thấy có một dòng <b>đã nối</b>.</li>
 </ol>
@@ -56,7 +56,7 @@
 <ol>
   <li>Trên trang vừa mở, bấm <b>Lấy mã QR</b> (số 1).</li>
   <li>Mở Zalo trên điện thoại, chọn quét mã QR, đưa máy vào mã (số 2), rồi bấm xác nhận trên điện thoại.</li>
-  <li>Nếu để dấu chọn <b>Ghép xong lấy luôn tin cũ 30 ngày</b> (số 4), điện thoại hỏi thêm một lần: bấm đồng ý đồng bộ, giữ Zalo mở tới khi xong.</li>
+  <li>Nếu để dấu chọn <b>Ghép xong lấy luôn tin cũ 30 ngày</b> (số 4), cổng lấy luôn tin cũ. Màn hình xác nhận trên điện thoại có ô đồng bộ tin nhắn thì chọn luôn, khỏi phải đồng ý lần nữa. Giữ Zalo mở tới khi xong.</li>
   <li>Nhìn dòng trạng thái (số 3). Hiện <b>Đang đăng nhập</b> kèm tên bạn là xong.</li>
   <li>Đóng rồi mở lại ứng dụng AI, hỏi thử: “Đọc tin mới nhất trong nhóm Dự án”.</li>
 </ol>
@@ -68,8 +68,8 @@
 
 <div class="page">
 <header><div><img src="logo.png" alt="">LPOpenBIM</div>github.com/Long0308/lp-zalo-mcp</header>
-<h2>Phần 3. Cho phép gửi và trả lời câu hỏi của AI</h2>
-<p>Mới cài thì AI chỉ đọc. Muốn gửi vào đâu, nói với AI: “Cho gửi vào nhóm Dự án”. Một câu hỏi hiện ra trong khung chat, hoặc trên trang quản lý nếu ứng dụng không hiện được. AI cũng hỏi lại <b>từng lần</b> trước khi thu hồi tin, xoá lịch, bỏ quyền gửi, đăng xuất.</p>
+<h2>Phần 3. Cho phép đọc, gửi và trả lời câu hỏi của AI</h2>
+<p>Lần đầu AI đọc một nhóm hay chat riêng, bạn được hỏi; đồng ý rồi thì nơi đó không hỏi lại. Muốn AI gửi vào đâu, nói: “Cho gửi vào nhóm Dự án”. Một câu hỏi hiện ra trong khung chat, hoặc trên trang quản lý nếu ứng dụng không hiện được. AI cũng hỏi lại <b>từng lần</b> trước khi thu hồi tin, xoá lịch, bỏ quyền gửi, đăng xuất.</p>
 <div class="shot" style="width:136mm"><img src="cau-hoi.png" alt="Câu hỏi Agent đang xin phép"><span class="n" style="left:44%;top:51%">1</span><span class="n" style="left:49%;top:59.2%">2</span><span class="n" style="left:34.7%;top:67.4%">3</span><span class="n" style="left:29.8%;top:82.5%">4</span></div>
 <table class="num"><tr><th>Số</th><th style="width:26%">Chỗ</th><th>Xem gì</th></tr>
 <tr><td><span class="n">1</span></td><td>Việc AI xin làm</td><td>Có đúng việc bạn vừa nhờ không.</td></tr>
@@ -95,15 +95,16 @@
 <h2>Phần 5. Trang quản lý</h2>
 <p>Chạy <code>lp-zalo-mcp open</code>, hoặc nói với AI “mở trang quản lý Zalo”. Trang này chỉ mở được trên máy của bạn.</p>
 <div class="two">
-<div class="shot"><img src="trang-quan-ly.png" alt="Trang quản lý"><span class="n" style="left:48%;top:9.3%">1</span><span class="n" style="left:26.5%;top:12.3%">2</span><span class="n" style="left:64.5%;top:22.3%">3</span><span class="n" style="left:73.5%;top:40.4%">4</span><span class="n" style="left:60%;top:48.4%">5</span><span class="n" style="left:79%;top:62.4%">6</span><span class="n" style="left:78.5%;top:66%">7</span></div>
+<div class="shot"><img src="trang-quan-ly.png" alt="Trang quản lý"><span class="n" style="left:48%;top:8.2%">1</span><span class="n" style="left:26.4%;top:10.4%">2</span><span class="n" style="left:64.5%;top:18.5%">3</span><span class="n" style="left:62.8%;top:36.6%">4</span><span class="n" style="left:78.3%;top:46.3%">5</span><span class="n" style="left:79.0%;top:55.8%">6</span><span class="n" style="left:78.4%;top:62.0%">7</span><span class="n" style="left:35%;top:92.9%">8</span></div>
 <table class="num"><tr><th>Số</th><th>Dùng để</th></tr>
 <tr><td><span class="n">1</span></td><td>Xem đang dùng tài khoản Zalo nào.</td></tr>
 <tr><td><span class="n">2</span></td><td><b>Đăng xuất</b>. Hộp hiện ra có ô <b>Xoá sạch dữ liệu</b>: đánh dấu thì mất luôn mọi tin đã lưu trên máy, không lấy lại được.</td></tr>
-<tr><td><span class="n">3</span></td><td><b>Lấy tin cũ từ điện thoại</b>: chọn số ngày, bấm nút, rồi đồng ý trên điện thoại. Có cả chat riêng. Nút bên phải là tắt lưu và xoá.</td></tr>
-<tr><td><span class="n">4</span></td><td><b>Bỏ quyền</b>: AI không gửi được vào nhóm đó nữa, có hiệu lực ngay.</td></tr>
-<tr><td><span class="n">5</span></td><td>Cho gửi thêm chỗ mới: gõ tên nhóm hoặc tên bạn bè, bấm <b>Tìm</b>, rồi bấm <b>Cho gửi</b> ở đúng dòng.</td></tr>
+<tr><td><span class="n">3</span></td><td><b>Lấy tin cũ từ điện thoại</b>: chọn số ngày, bấm nút, rồi đồng ý trên điện thoại. Có cả chat riêng. Nút bên phải là tắt lưu và xoá. Ô <b>Giữ cả ảnh</b> ở dưới: bật thì ảnh Zalo đã xoá vẫn xem được.</td></tr>
+<tr><td><span class="n">4</span></td><td>Những nơi bạn đã cho phép. <b>Cho gửi</b>, <b>Thôi gửi</b>: đổi quyền gửi, vẫn đọc được. <b>Bỏ quyền</b>: AI không đọc và không gửi được ở đó nữa. Có hiệu lực ngay.</td></tr>
+<tr><td><span class="n">5</span></td><td>Cho phép trước một nơi mới, không bắt buộc: gõ tên, bấm <b>Tìm</b>, rồi bấm <b>Cho đọc</b> hoặc <b>Đọc và gửi</b> ở đúng dòng.</td></tr>
 <tr><td><span class="n">6</span></td><td><b>Gỡ</b> Zalo khỏi một ứng dụng AI. Dòng nhỏ bên trái cho biết đã nối chưa và đã có skill chưa.</td></tr>
-<tr><td><span class="n">7</span></td><td><b>Nối</b> một ứng dụng mới cài và chép skill cho nó. Nối xong thì mở lại ứng dụng đó.</td></tr></table>
+<tr><td><span class="n">7</span></td><td><b>Nối</b> một ứng dụng mới cài và chép skill cho nó. Nối xong thì mở lại ứng dụng đó.</td></tr>
+<tr><td><span class="n">8</span></td><td>Lên bản mới ngay. Bình thường không phải bấm: máy tự lên khi có bản mới. Bỏ dấu ở ô phía trên thì chỉ lên khi bạn bấm.</td></tr></table>
 </div>
 <p style="margin-top:5mm">Phía dưới là các <b>lịch nhắc</b> đang chạy: lượt kế tiếp, kết quả lượt trước, nút xoá.</p>
 <h2>Thêm skill vào Claude Desktop</h2>
@@ -126,6 +127,7 @@
 <p>Tắt kết nối trong ứng dụng AI không phải là đăng xuất Zalo.</p>
 <h2>Phần 7. Khi gặp trục trặc</h2>
 <table><tr><th style="width:38%">Thấy</th><th>Làm</th></tr>
+<tr><td>“Không lên được bản …”</td><td>Máy đã quay về bản cũ, dùng tiếp bình thường. Thử lại bằng <code>lp-zalo-mcp update</code> hoặc đợi bản kế.</td></tr>
 <tr><td>AI không có công cụ Zalo</td><td>Mở lại ứng dụng. Claude Code thì gõ <code>/mcp</code>. Vẫn không có thì chạy lại <code>lp-zalo-mcp setup</code>.</td></tr>
 <tr><td>“đã có máy chủ khác tên "zalo"”</td><td>Chạy <code>lp-zalo-mcp setup --mcp-name zalo-toi</code></td></tr>
 <tr><td>Không rõ đang chạy hay không</td><td><code>lp-zalo-mcp status</code></td></tr>

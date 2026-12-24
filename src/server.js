@@ -47,7 +47,8 @@ function hostAllowed(host, allowed) {
   return name === "localhost" || net.isIP(name.replace(/^\[|\]$/g, "")) > 0 || allowed.includes(name);
 }
 
-export function createServer({ core, keys, session = null, hosts = [], stop = null, agents = null }) {
+export function createServer({ core, keys, session = null, hosts = [], stop = null, agents = null, updater = null }) {
+  let working = 0; // yêu cầu đang xử lý: dừng cổng hay cập nhật thì đợi chúng xong
   const fails = new Map(); // ip → { n, until }
 
   // Mã và phiên của trang quản lý: chỉ nằm trong bộ nhớ, gắn với khoá chủ đã mở trang.
@@ -66,6 +67,7 @@ export function createServer({ core, keys, session = null, hosts = [], stop = nu
 
   // Câu hỏi chờ chủ trả lời trên trang quản lý, dùng khi ứng dụng AI không hiện được hộp hỏi. Mỗi câu trả lời một lần.
   const asks = new Map(); // id → { text, action, until }
+  let looked = 0, answered = 0; // trang quản lý hỏi cổng lần cuối, chủ bấm trả lời lần cuối
   const pending = () => { for (const [id, a] of asks) if (a.until <= Date.now()) asks.delete(id); return [...asks].filter(([, a]) => !a.action).map(([id, { text }]) => ({ id, text })); };
   async function question(req, id) {
     if (req.method === "POST" && !id) {
@@ -74,7 +76,7 @@ export function createServer({ core, keys, session = null, hosts = [], stop = nu
       if (pending().length >= 10) throw new HttpError(429, "too_many_asks", "Đang có quá nhiều câu hỏi chờ trả lời.");
       const key = randomBytes(12).toString("hex");
       asks.set(key, { text, action: null, until: Date.now() + ASK_MS });
-      return { id: key };
+      return { id: key, watching: Date.now() - looked < 10_000 && Date.now() - answered < 60_000 }; // vừa trả lời xong câu trước, trang còn mở: khỏi mở thêm thẻ
     }
     const a = asks.get(id);
     if (req.method === "GET" && a) return { action: a.action ?? (a.until <= Date.now() ? "cancel" : null) };
@@ -83,7 +85,7 @@ export function createServer({ core, keys, session = null, hosts = [], stop = nu
       const { action } = await readJson(req);
       if (!["accept", "decline"].includes(action)) throw new HttpError(400, "invalid_argument", "action phải là accept hoặc decline.");
       if (asks.get(id) !== a || !a || a.action || a.until <= Date.now()) throw new HttpError(409, "ask_closed", "Câu hỏi này đã hết hạn, chưa làm gì");
-      a.action = action;
+      a.action = action; answered = Date.now();
       return { action };
     }
     throw new HttpError(404, "not_found", "Không có câu hỏi này.");
@@ -122,17 +124,25 @@ export function createServer({ core, keys, session = null, hosts = [], stop = nu
 
   // Trang quản lý trên máy của chủ: ứng dụng nào đã nối, khoá nào gửi được vào đâu, lịch nhắc nào đang chạy.
   async function manage(req, p) {
-    const [, , what, id, sub] = p.split("/").map(decodeURIComponent);
+    const [, , what, id, sub, item] = p.split("/").map(decodeURIComponent);
     const is = (m, w, s) => req.method === m && what === w && sub === s;
-    if (is("GET", "overview") && !id) return { version: VERSION, session: session.status(), asks: pending(), agents: agents.list(), keys: keys.list(), schedules: core.schedules?.list() ?? [] };
+    if (is("GET", "overview") && !id && req.headers.authorization?.startsWith("Bearer zmp_")) looked = Date.now();
+    if (is("GET", "overview") && !id) return { version: VERSION, session: session.status(), asks: pending(), update: updater?.status() ?? null, agents: await agents.check(), keys: keys.list(), schedules: core.schedules?.list() ?? [] };
     if (is("PUT", "agents") && id) return agents.connect(id);
     if (is("DELETE", "agents") && id) return agents.disconnect(id);
+    if (is("POST", "agents", "restart")) return agents.restart(id);
     if (is("DELETE", "schedules") && id) return core.schedules.remove(id);
     if (is("PUT", "keys", "send-threads")) {
       const { threads } = await readJson(req);
       if (!Array.isArray(threads) || threads.length > 50 || threads.some((t) => !/^\d{5,25}$/.test(t))) throw new HttpError(400, "invalid_argument", "threads phải là danh sách ID hội thoại, tối đa 50.");
       const k = keys.setWriteThreads(id, [...new Set(threads)]);
       if (!k) throw new HttpError(404, "key_not_found", "Không có khoá này, hoặc đó là khoá chủ.");
+      return k;
+    }
+    if (is("PUT", "keys", "read-threads") || is("DELETE", "keys", "read-threads")) { // từng nơi một, để hai ứng dụng cùng xin không đè lên nhau
+      if (!/^\d{5,25}$/.test(item)) throw new HttpError(400, "invalid_argument", "Cần ID một hội thoại ở cuối đường dẫn.");
+      const k = keys.setRead(id, item, req.method === "PUT");
+      if (!k) throw new HttpError(404, "key_not_found", "Không có khoá này, hoặc khoá này không hạn chế nơi đọc.");
       return k;
     }
     if (is("DELETE", "keys") && id) {
@@ -172,12 +182,12 @@ export function createServer({ core, keys, session = null, hosts = [], stop = nu
     if (p === "/mcp") return mcp(req, res, key, gone.signal, url.searchParams.get("tools") === "all");
     if (p === "/v1/openapi.json" && req.method === "GET") return openapi();
     if (p === "/v1/functions" && req.method === "GET") {
-      return { items: core.functionsFor(key).map(({ name, level, method, path, summary, inputSchema }) => ({ name, level, method, path, summary, inputSchema })), owner: key.levels.includes("owner") && !!session, keyId: key.id };
+      return { items: core.functionsFor(key).map(({ name, level, method, path, summary, inputSchema }) => ({ name, level, method, path, summary, inputSchema })), owner: key.levels.includes("owner") && !!session, keyId: key.id, version: VERSION };
     }
     if (["/v1/session", "/v1/session/pairing", "/v1/session/sync"].includes(p)) {
       if (!session) throw new HttpError(409, "managed_by_host", "Phiên Zalo do ứng dụng chủ giữ, không ghép ở đây được.");
       if (!key.levels.includes("owner")) throw new HttpError(403, "level_not_allowed", 'Ghép tài khoản cần khoá mức "owner".');
-      const action = { "GET /v1/session": "status", "DELETE /v1/session": "logout", "GET /v1/session/pairing": "status", "POST /v1/session/pairing": "startPairing", "DELETE /v1/session/pairing": "cancelPairing", "POST /v1/session/sync": "startSync" }[`${req.method} ${p}`];
+      const action = { "GET /v1/session": "status", "DELETE /v1/session": "logout", "GET /v1/session/pairing": "status", "POST /v1/session/pairing": "startPairing", "DELETE /v1/session/pairing": "cancelPairing", "POST /v1/session/sync": "startSync", "DELETE /v1/session/sync": "cancelSync" }[`${req.method} ${p}`];
       if (!action) throw new HttpError(405, "method_not_allowed", "Không hỗ trợ phương thức này.");
       if (req.method === "POST") return session[action](await readJson(req)); // { syncDays } khi ghép, { days } khi đồng bộ
       if (action !== "logout") return session[action]();
@@ -189,9 +199,9 @@ export function createServer({ core, keys, session = null, hosts = [], stop = nu
       if (!key.levels.includes("owner")) throw new HttpError(403, "level_not_allowed", 'Đổi việc lưu tin cần khoá mức "owner".');
       if (req.method === "GET") return core.archive.status();
       if (req.method !== "PUT") throw new HttpError(405, "method_not_allowed", "Không hỗ trợ phương thức này.");
-      const { on, days } = await readJson(req);
-      if ((on !== undefined && typeof on !== "boolean") || (days !== undefined && !(Number.isInteger(days) && days >= 1 && days <= 3650))) throw new HttpError(400, "invalid_argument", "on phải là true/false, days từ 1 đến 3650.");
-      return core.setHistory({ on, days });
+      const { on, days, images } = await readJson(req);
+      if ([on, images].some((x) => x !== undefined && typeof x !== "boolean") || (days !== undefined && !(Number.isInteger(days) && days >= 1 && days <= 3650))) throw new HttpError(400, "invalid_argument", "on và images phải là true/false, days từ 1 đến 3650.");
+      return core.setHistory({ on, days, images });
     }
     if (session && (p === "/v1/asks" || p.startsWith("/v1/asks/"))) {
       if (!key.levels.includes("owner")) throw new HttpError(403, "level_not_allowed", 'Hỏi và trả lời thay chủ cần khoá mức "owner".');
@@ -199,8 +209,20 @@ export function createServer({ core, keys, session = null, hosts = [], stop = nu
     }
     if (p === "/v1/gateway" && req.method === "DELETE" && stop) {
       if (!key.levels.includes("owner")) throw new HttpError(403, "level_not_allowed", 'Dừng cổng cần khoá mức "owner".');
-      res.on("finish", stop);
+      res.on("finish", () => { // việc đang dở (vd đang gửi tin) được tối đa 10 giây để xong
+        const until = Date.now() + 10_000, wait = () => (working > 0 && Date.now() < until ? setTimeout(wait, 100) : stop());
+        wait();
+      });
       return { done: true };
+    }
+    if (p === "/v1/update" && updater) {
+      if (!key.levels.includes("owner")) throw new HttpError(403, "level_not_allowed", 'Cập nhật cần khoá mức "owner".');
+      if (req.method === "GET") return updater.status();
+      if (req.method === "POST") return updater.now();
+      if (req.method !== "PUT") throw new HttpError(405, "method_not_allowed", "Không hỗ trợ phương thức này.");
+      const { auto } = await readJson(req);
+      if (typeof auto !== "boolean") throw new HttpError(400, "invalid_argument", "auto phải là true hoặc false.");
+      return updater.setAuto(auto);
     }
     if (agents && ["/v1/overview", "/v1/agents", "/v1/keys"].some((x) => p === x || p.startsWith(`${x}/`)) || (agents && p.startsWith("/v1/schedules/"))) {
       if (!key.levels.includes("owner")) throw new HttpError(403, "level_not_allowed", 'Trang quản lý cần khoá mức "owner".');
@@ -220,6 +242,9 @@ export function createServer({ core, keys, session = null, hosts = [], stop = nu
   }
 
   const server = http.createServer((req, res) => {
+    working++;
+    let open = true;
+    for (const ev of ["finish", "close"]) res.on(ev, () => { if (open) working--; open = false; });
     route(req, res).then((out) => {
       if (out === undefined || res.headersSent) return;
       res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -232,6 +257,7 @@ export function createServer({ core, keys, session = null, hosts = [], stop = nu
       res.end(JSON.stringify({ error: { code: err.code, message: err.message } }));
     });
   });
+  Object.defineProperty(server, "busy", { get: () => working > 0 || pending().length > 0 });
   server.pageCode = (keyId, ms) => issue("zmc_", keyId, ms);
   return server;
 }

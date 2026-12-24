@@ -42,19 +42,46 @@ export class Keys {
     return { ...row, secret };
   }
 
-  // Agent đọc mọi nơi nhưng chỉ gửi vào các hội thoại chủ đã chọn. Danh sách trống = bỏ quyền gửi.
-  // Quyền gửi cũng là dữ liệu của tài khoản vừa xoá.
-  clearThreads() { for (const k of this.list()) if (k.writeThreads?.length) this.setWriteThreads(k.id, []); }
-
-  setWriteThreads(id, threads) {
+  #change(id, fn) {
     const rows = this.#load();
     const k = rows.find((x) => x.id === id);
-    if (!k || k.levels.includes("owner")) return null;
-    const levels = k.levels.filter((l) => l !== "send");
-    const next = { ...k, levels: threads.length ? [...levels, "send"] : levels, writeThreads: threads }; // [] = không ghi vào đâu; để null là bỏ giới hạn của khoá mức admin
+    const next = k && !k.levels.includes("owner") ? fn(k) : null;
+    if (!next) return null;
     this.#save(rows.map((x) => (x.id === id ? next : x)));
     const { hash, ...pub } = next;
     return pub;
+  }
+
+  // readThreads = những nơi chủ đã cho đọc, [] = chưa cho nơi nào. Không có trường này = đọc mọi nơi (khoá tạo bằng dòng lệnh).
+  // Khoá của các ứng dụng AI trên máy luôn có danh sách. Khoá đã khai --threads thì chủ đã tự giới hạn rồi.
+  limitRead(id) { return this.#change(id, (k) => (k.readThreads || k.threads ? k : { ...k, readThreads: k.writeThreads ?? [] })); }
+
+  // Bỏ quyền đọc thì bỏ luôn quyền gửi: không có nơi nào gửi được mà không đọc được.
+  setRead(id, threadId, on) {
+    return this.#change(id, (k) => {
+      if (!k.readThreads) return null;
+      const without = (list) => list.filter((x) => x !== threadId);
+      if (on) return { ...k, readThreads: [...without(k.readThreads), threadId] };
+      const writeThreads = without(k.writeThreads ?? []);
+      return { ...k, readThreads: without(k.readThreads), ...(k.writeThreads && { writeThreads, levels: k.levels.filter((l) => l !== "send" || writeThreads.length) }) };
+    });
+  }
+
+  // Quyền đọc và gửi cũng là dữ liệu của tài khoản vừa xoá.
+  clearThreads() {
+    for (const k of this.list()) {
+      if (k.writeThreads?.length) this.setWriteThreads(k.id, []);
+      if (k.readThreads?.length) this.#change(k.id, (x) => ({ ...x, readThreads: [] }));
+    }
+  }
+
+  // Chỉ gửi vào các hội thoại chủ đã chọn, và nơi được gửi thì đọc được. Danh sách trống = bỏ quyền gửi.
+  setWriteThreads(id, threads) {
+    return this.#change(id, (k) => {
+      const levels = k.levels.filter((l) => l !== "send");
+      return { ...k, levels: threads.length ? [...levels, "send"] : levels, writeThreads: threads, // [] = không ghi vào đâu; để null là bỏ giới hạn của khoá mức admin
+        ...(k.readThreads && { readThreads: [...new Set([...k.readThreads, ...threads])] }) };
+    });
   }
 
   get(id) {

@@ -97,6 +97,49 @@ test("khoá có mức quản lý: bỏ hội thoại cuối cùng là không ghi
   b.done();
 });
 
+test("quyền đọc theo hội thoại: cổng tự chặn mọi đường đọc nội dung, tên và số lượng thì không", async () => {
+  const b = await boot("doc"), id = b.agent.id;
+  b.core.setApi({ listener: new EventEmitter(), getContext: () => ({ loginInfo: { send2me_id: "3000000001" } }), getUserInfo: async () => ({}), getGroupInfo: async () => ({ gridInfoMap: {} }), getAllFriends: async () => [], sendMessage: async () => ({ message: { msgId: 1 }, attachment: [] }) });
+  for (const [t, msgId] of [[G, "5000000001"], [G2, "5000000002"]]) b.core.api.listener.emit("message", { type: 1, threadId: t, isSelf: false, data: { msgId, cliMsgId: "1", uidFrom: U, idTo: t, dName: "An", ts: String(Date.now()), msgType: "webchat", content: "họp giao ban" } });
+  const get = async (p, k = b.agent) => { const r = await b.http("GET", p, k); return r.body.error?.code ?? r.body; };
+  assert.equal((await get(`/v1/threads/${G}/messages`)).items.length, 1); // khoá tạo tay: vẫn đọc mọi nơi
+  assert.ok(!("note" in await get("/v1/messages?q=hop")));
+  b.keys.limitRead(id);
+
+  const { FUNCTIONS } = await import("../src/functions.js");
+  const reads = FUNCTIONS.filter((f) => f.level === "read" && f.method === "GET" && (f.params.threadId || f.params.groupId) && f.name !== "search_messages" && f.name !== "list_schedules");
+  assert.ok(reads.length >= 15);
+  for (const f of reads) assert.equal(await get(f.path.replace(/\{\w+\}/g, G)), "read_not_allowed", f.name);
+  assert.equal(await get(`/v1/messages?q=hop&threadId=${G}`), "read_not_allowed");
+  assert.equal(await get(`/v1/schedules?threadId=${G}`), "read_not_allowed");
+  assert.equal(await get("/v1/documents"), "read_not_allowed");
+  assert.deepEqual((await get("/v1/messages?q=hop")).items, []);
+  assert.equal((await get("/v1/threads")).items.length, 2); // có những hội thoại nào thì thấy
+
+  const put = (t, k = b.owner, m = "PUT") => b.http(m, `/v1/keys/${id}/read-threads/${t}`, k);
+  assert.equal((await put(G, b.agent)).status, 403); // agent không tự cấp cho mình
+  assert.deepEqual([(await put("..%2Fx")).status, (await put("")).status, (await b.http("PUT", `/v1/keys/${b.owner.id}/read-threads/${G}`, b.owner)).status], [400, 400, 404]);
+  assert.equal((await put(G)).status, 200); await put(G);
+  assert.deepEqual(b.keys.get(id).readThreads, [G]);
+  assert.equal((await get(`/v1/threads/${G}/messages`)).items.length, 1);
+  assert.equal(await get(`/v1/threads/${G2}/messages`), "read_not_allowed"); // nhóm khác thì vẫn phải hỏi
+  const found = await get("/v1/messages?q=hop");
+  assert.deepEqual(found.items.map((m) => m.threadId), [G]); assert.match(found.note, /1 nơi/);
+
+  b.keys.setWriteThreads(id, [G2]); // cho gửi thì đọc được
+  assert.equal((await get(`/v1/threads/${G2}/messages`)).items.length, 1);
+  b.keys.setWriteThreads(id, []); assert.deepEqual(b.keys.get(id).readThreads, [G, G2]); // thôi gửi vẫn đọc
+  b.keys.setWriteThreads(id, [G, G2]); await put(G2, b.owner, "DELETE");
+  assert.deepEqual([b.keys.get(id).readThreads, b.keys.get(id).writeThreads, b.keys.get(id).levels], [[G], [G], ["read", "send"]]);
+  await put(G, b.owner, "DELETE");
+  assert.deepEqual([b.keys.get(id).readThreads, b.keys.get(id).writeThreads, b.keys.get(id).levels], [[], [], ["read"]]);
+  await put(G); b.keys.clearThreads(); assert.deepEqual(b.keys.get(id).readThreads, []);
+
+  const tay = b.keys.add({ name: "tay", levels: ["read"], threads: [G] });
+  b.keys.limitRead(tay.id); assert.ok(!b.keys.get(tay.id).readThreads); assert.equal((await get(`/v1/threads/${G}/messages`, tay)).items.length, 1); // chủ đã tự giới hạn bằng --threads
+  b.done();
+});
+
 test("quyền gửi theo hội thoại: chủ cấp thì gửi và @nhắc được đúng chỗ đó, bỏ thì lịch cũng ngừng", async () => {
   const b = await boot("q");
   const text = "@An nộp báo cáo nhé", body = { text, threadType: "group", mentions: [{ userId: U, name: "An" }] };

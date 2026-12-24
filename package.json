@@ -1,6 +1,6 @@
 {
   "name": "lp-zalo-mcp",
-  "version": "0.6.1",
+  "version": "0.10.0",
   "description": "Cổng REST + MCP cho tài khoản Zalo cá nhân: ghép bằng QR, một phiên, nhiều agent dùng chung",
   "type": "module",
   "license": "UNLICENSED",

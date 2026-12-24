@@ -5,6 +5,7 @@ import path from "node:path";
 import { HttpError } from "./errors.js";
 import { Files } from "./files.js";
 import { FUNCTIONS } from "./functions.js";
+import { ImageKeeper } from "./keep-images.js";
 import { Schedules } from "./schedules.js";
 import { Sent } from "./sent.js";
 import { Store } from "./store.js";
@@ -35,7 +36,7 @@ export class Core {
   #recent = [];
   #waiting = 0;
 
-  constructor({ dataDir, vault = null, archive = null, gapMs = [1000, 3000], perMinute = 15, maxQueue = 5, recallGapMs = 800 }) {
+  constructor({ dataDir, vault = null, archive = null, gapMs = [1000, 3000], perMinute = 15, maxQueue = 5, recallGapMs = 800, fetch = globalThis.fetch }) {
     this.dataDir = dataDir;
     this.vault = vault ?? new Vault(dataDir);
     this.archive = archive; // chỉ bản cài độc lập lưu tin xuống đĩa
@@ -44,22 +45,25 @@ export class Core {
     this.perMinute = perMinute;
     this.maxQueue = maxQueue;
     this.recallGapMs = recallGapMs;
+    this.fetch = fetch; // tải ảnh từ kho của Zalo
     const outbox = path.join(dataDir, "outbox");
     fs.mkdirSync(outbox, { recursive: true, mode: 0o700 });
     this.files = new Files(outbox);
     this.sent = new Sent(path.join(dataDir, "sent.jsonl"));
     this.store = new Store(this.sent, archive);
+    this.images = archive && new ImageKeeper({ archive, fetch });
     this.api = null;
     this.schedules = null;
   }
 
   setApi(api) { this.api = api; if (api) this.store.attach(api.listener, () => this.api === api); }
-  openHistory(uid) { this.uid = uid; this.archive?.use(uid); }
-  setHistory(o) { this.archive.set(o); if (this.api && this.archive.options.on) this.archive.use(this.uid); return this.archive.status(); }
+  openHistory(uid) { this.uid = uid; this.archive?.use(uid); this.#fillImages(); }
+  #fillImages() { this.images?.fill().catch((e) => console.error("[lp-zalo-mcp] giữ ảnh:", e.message)); }
+  setHistory(o) { this.archive.set(o); if (this.api && this.archive.options.on) this.archive.use(this.uid); if (this.archive.options.on && this.archive.options.images) this.#fillImages(); else this.images.clear(); return this.archive.status(); }
   clearApi() { this.api = null; } // giữ sổ tin để nối lại vẫn trích dẫn được
   // Tin đã lưu vẫn nằm trên máy, mã hoá, mỗi tài khoản một tệp: đăng nhập lại đúng tài khoản đó mới mở ra.
   forget() { this.api = null; this.sent.clear(); this.schedules?.clear(); // threadId của tài khoản khác không dùng lại được
-    this.archive?.close(); this.names.clear();
+    this.images?.clear(); this.archive?.close(); this.names.clear();
     this.store = new Store(this.sent, this.archive); }
 
   // Đăng xuất kèm xoá sạch.
@@ -95,12 +99,16 @@ export class Core {
   #inScope(key, f, ids) {
     const scopes = [key.threads, actsOut(f) && key.writeThreads].filter(Boolean);
     for (const id of ids) if (id && scopes.some((s) => !s.includes(String(id)))) throw new HttpError(403, "thread_not_allowed", `Khoá này không được đụng tới hội thoại ${String(id).slice(0, 25)}.`);
+    if (key.readThreads && !actsOut(f)) for (const id of ids) if (id && !key.readThreads.includes(String(id))) {
+      throw new HttpError(403, "read_not_allowed", "Người dùng chưa cho đọc nơi này. Họ được hỏi ngay trong ứng dụng AI nếu ứng dụng chạy bản mới; không thì tự cho đọc trên trang quản lý (lệnh lp-zalo-mcp open).");
+    }
   }
 
   async call(name, args, key, signal) {
     const f = this.authorize(name, key);
     const input = { ...args };
-    this.#inScope(key, f, [input.threadId, input.groupId]); // trước khi tra sổ tin, để không dò được hội thoại nào có thật
+    const documents = f.name === "list_documents" ? this.api?.getContext?.()?.loginInfo?.send2me_id : null; // đọc một hội thoại mà không nêu ID
+    this.#inScope(key, f, [input.threadId, input.groupId, documents]); // trước khi tra sổ tin, để không dò được hội thoại nào có thật
     if (f.params.threadType && input.threadType === undefined && !f.params.toThreadIds) {
       const t = this.store.typeOf(String(input.threadId));
       if (t !== undefined) input.threadType = t === 1 ? "group" : "user";
@@ -111,7 +119,7 @@ export class Core {
     this.#inScope(key, f, a.toThreadIds ?? []);
     if (!this.api) throw new HttpError(503, "not_paired", "Chưa ghép tài khoản Zalo, hoặc phiên đã mất.");
     delete a.confirm;
-    const ctx = { api: this.api, store: this.store, files: this.files, allowedThreads: key.threads ?? null, sent: this.sent, schedules: this.schedules, keyId: key.id, pause: () => sleep(this.recallGapMs), addNames: (rows) => this.#addNames(rows), auditLog: (n) => this.auditLog(n) };
+    const ctx = { api: this.api, fetch: this.fetch, store: this.store, files: this.files, allowedThreads: key.threads ?? key.readThreads ?? null, namedThreads: key.threads ?? null, readPlaces: key.readThreads?.length, sent: this.sent, schedules: this.schedules, keyId: key.id, pause: () => sleep(this.recallGapMs), addNames: (rows) => this.#addNames(rows), auditLog: (n) => this.auditLog(n) };
     const run = () => withTimeout(Promise.resolve().then(() => f.run(ctx, a))).catch((e) => { throw toHttp(e); });
     const writes = f.method !== "GET";
     try {

@@ -5,9 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { desktopApp } from "./desktop.js";
+
 export const CLI = fileURLToPath(new URL("./cli.js", import.meta.url));
 const SKILL = fileURLToPath(new URL("../skill/SKILL.md", import.meta.url));
 const ID = "lp-zalo-mcp";
+const REOPEN = `${process.platform === "darwin" ? "bấm ⌘Q" : "bấm mũi tên ^ cạnh đồng hồ, chuột phải biểu tượng Claude, chọn Quit"} rồi mở lại. Đóng cửa sổ thôi thì chưa thoát`;
 
 const appData = (user) => ({ win32: process.env.APPDATA ?? path.join(user, "AppData", "Roaming"), darwin: path.join(user, "Library", "Application Support") }[process.platform] ?? path.join(user, ".config"));
 
@@ -22,7 +25,7 @@ function apps(user, vars) {
     { id: "codex", label: "Codex", cli: "codex", file: path.join(codex, "config.toml"), skills: [codex, u(".agents")] },
     { id: "vscode", label: "VS Code", file: d("Code", "User", "mcp.json"), need: d("Code", "User"), root: "servers", extra: { type: "stdio" }, skills: [u(".copilot")] },
     { id: "cursor", label: "Cursor", file: u(".cursor", "mcp.json"), need: u(".cursor"), root: "mcpServers", skills: [u(".cursor")] },
-    { id: "claude-desktop", label: "Claude Desktop", file: d("Claude", "claude_desktop_config.json"), need: d("Claude"), root: "mcpServers", skills: [] },
+    { id: "claude-desktop", label: "Claude Desktop", file: d("Claude", "claude_desktop_config.json"), need: d("Claude"), root: "mcpServers", resident: true, skills: [] },
     { id: "gemini", label: "Gemini CLI", file: u(".gemini", "settings.json"), root: "mcpServers", skills: [u(".gemini")] },
     { id: "antigravity", label: "Antigravity", file: u(".gemini", "config", "mcp_config.json"), root: "mcpServers", skills: [u(".gemini", "antigravity")] },
     { id: "opencode", label: "OpenCode", file: u(".config", "opencode", "opencode.json"), root: "mcp", oneLine: true, skills: [u(".config", "opencode")] },
@@ -113,8 +116,8 @@ function rewrite(app, next) {
 }
 
 export class Agents {
-  constructor({ home, name = "zalo", user = os.homedir(), customHome = !!process.env.LP_ZALO_HOME, vars = user === os.homedir() ? process.env : {}, path: PATH = process.env }) {
-    Object.assign(this, { home, name, user, vars, path: PATH, env: customHome ? { LP_ZALO_HOME: home } : null });
+  constructor({ home, name = "zalo", user = os.homedir(), customHome = !!process.env.LP_ZALO_HOME, vars = user === os.homedir() ? process.env : {}, path: PATH = process.env, desktop = desktopApp() }) {
+    Object.assign(this, { home, name, user, vars, path: PATH, desktop, env: customHome ? { LP_ZALO_HOME: home } : null });
   }
 
   #app(id) {
@@ -138,12 +141,53 @@ export class Agents {
     });
   }
 
+  // Có tên trong tệp cấu hình chưa có nghĩa là ứng dụng đang dùng được. stale: ứng dụng chạy từ trước lúc nối nên chưa thấy Zalo.
+  async check() {
+    const all = this.list(), x = all.find((a) => a.state === "connected" && this.#app(a.id).resident);
+    if (x && await this.#stale(this.#app(x.id))) Object.assign(x, { stale: true, canRestart: this.desktop.canRestart });
+    return all;
+  }
+
+  #marks(change) {
+    const f = path.join(this.home, "apps.json");
+    let m = {};
+    try { m = JSON.parse(fs.readFileSync(f, "utf8")); } catch { /* chưa có hoặc hỏng: coi như trống */ }
+    if (!change) return m;
+    fs.mkdirSync(this.home, { recursive: true });
+    fs.writeFileSync(f, JSON.stringify({ ...m, ...change }), { mode: 0o600 });
+    return m;
+  }
+
+  async #stale(a) {
+    let mark = this.#marks()[a.id];
+    if (!mark && process.platform === "win32") { // nối bằng bản trước 0.6.2: bản sao lưu được tạo đúng lúc nối
+      try { mark = { at: fs.statSync(`${a.file}.bak-${ID}`).birthtimeMs }; } catch { /* không có thì thôi, không đoán */ }
+    }
+    if (!mark?.at) return false; // đã nạp rồi thì không hỏi hệ điều hành nữa
+    const started = await this.desktop.startedAt();
+    if (started === null) return false;
+    if (started < mark.at) return true;
+    this.#marks({ [a.id]: { at: null } });
+    return false;
+  }
+
+  // Bản trước 0.7.1 không tự chuyển sang bản mới được: ứng dụng đang chạy phải mở lại một lần.
+  outdated() { for (const a of this.list()) if (a.state === "connected" && this.#app(a.id).resident) this.#marks({ [a.id]: { at: Date.now() } }); }
+
+  async restart(id) {
+    const a = this.#app(id);
+    if (!a.resident || !this.desktop.canRestart) return { ok: false, message: `chưa mở lại hộ được, hãy tự làm: ${REOPEN}` };
+    try { await this.desktop.restart(); } catch { return { ok: false, message: `không mở lại được ${a.label}, hãy tự làm: ${REOPEN}` }; }
+    return { ok: true, message: `đã mở lại ${a.label}. Chờ khoảng một phút rồi hỏi ở cuộc chat mới` };
+  }
+
   async connect(id) {
     const a = this.#app(id);
     this.#copySkill(a);
     const { state, names } = this.list().find((x) => x.id === id) ?? { state: "absent" };
     if (state === "absent") return { ok: false, message: "không thấy trên máy này" };
-    if (state === "connected") return { ok: true, message: `đã nối từ trước, tên "${names[0]}"` };
+    const late = `Claude Desktop đang chạy từ trước nên CHƯA thấy Zalo hoặc còn dùng bản cũ: ${REOPEN}`;
+    if (state === "connected") return { ok: true, message: a.resident && await this.#stale(a) ? `đã nối từ trước, nhưng ${late}` : `đã nối từ trước, tên "${names[0]}"` };
     if (state === "name_taken") return { ok: false, message: `đã có máy chủ khác tên "${this.name}", giữ nguyên. Chọn tên khác bằng --mcp-name` };
     if (state === "unreadable") return { ok: false, message: `không đọc được ${a.file} (có thể có ghi chú trong tệp), chưa sửa gì` };
     const env = Object.entries(this.env ?? {});
@@ -168,6 +212,10 @@ export class Agents {
         m[this.name] = a.oneLine ? { type: "local", command: [process.execPath, CLI, "mcp"], enabled: true, ...(this.env && { environment: this.env }) }
           : { ...a.extra, command: process.execPath, args: [CLI, "mcp"], ...(this.env && { env: this.env }) };
       });
+    }
+    if (a.resident) {
+      this.#marks({ [a.id]: { at: Date.now() } });
+      if (await this.#stale(a)) return { ok: true, message: `đã nối, tên "${this.name}", nhưng ${late}` };
     }
     return { ok: true, message: `đã nối, tên "${this.name}". Mở lại ứng dụng để dùng` };
   }

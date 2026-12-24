@@ -1,4 +1,5 @@
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { nodeProblem } from "../src/node-version.js";
@@ -18,7 +19,7 @@ test("engines khai cùng mốc ở package.json và npm-shrinkwrap.json", () => 
 
 test("--help, --version và tuỳ chọn sai không in vết lỗi", async () => {
   const { spawnSync } = await import("node:child_process");
-  const cli = (...a) => spawnSync(process.execPath, [new URL("../src/cli.js", import.meta.url).pathname.replace(/^\/(\w:)/, "$1"), ...a], { encoding: "utf8" });
+  const cli = (...a) => spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.js", import.meta.url)), ...a], { encoding: "utf8" });
   const version = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
   const [help, ver, bad] = [cli("--help"), cli("--version"), cli("logout", "--prge")];
   assert.equal(help.status, 0); assert.match(help.stdout, /setup/);

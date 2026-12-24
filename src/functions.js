@@ -15,6 +15,7 @@ import {
   file, messageBody, fileBody, query, ok, filterRows,
 } from "./common.js";
 import { HttpError } from "./errors.js";
+import { loadImage } from "./images.js";
 import { MORE } from "./functions-more.js";
 import { vnTime } from "./schedules.js";
 
@@ -35,6 +36,12 @@ function sentInRange(ctx, a) {
   return ctx.sent.range(a.threadId, from, to)
     .map((r) => ({ ...r, text: ctx.store.get(a.threadId, r.msgId)?.text ?? null }))
     .filter((r) => !q || r.text?.toLowerCase().includes(q));
+}
+// Trong khoảng đang xem có lúc cổng không nhận được tin thì nói ra, để "không thấy" không bị hiểu là "không có".
+function mayMiss(ctx, a, items, type) {
+  const { from, to } = between(a), full = items.length >= a.limit;
+  const gaps = ctx.store.gaps({ type, from: Math.max(from || 0, full ? items.at(-1).time : 0), to: to || Infinity });
+  return gaps.length ? { gaps: gaps.slice(0, 5).map((g) => ({ ...g, from: vnTime(g.from), to: vnTime(g.to) })), gapNote: "Có thể thiếu tin trong các khoảng này vì lúc đó cổng không chạy. Tin nhóm lấy thêm bằng list_group_history, chat riêng phải lấy từ điện thoại (sync_history, nếu có). Nói cho người dùng biết nếu ảnh hưởng tới câu trả lời." } : {};
 }
 const MAX_RECALL = 20;
 const between = (a) => ({ from: a.from && toMs("from", a.from), to: a.to && toMs("to", a.to, true) });
@@ -75,21 +82,34 @@ export const FUNCTIONS = [
 
   // ── Tin nhắn ──────────────────────────────────────────────────────────
   { name: "list_threads", level: "read", method: "GET", path: "/v1/threads", summary: "Các hội thoại đã có tin, mới nhất trước", params: { limit },
-    run: async (ctx, a) => ({ items: ctx.store.threads(a.limit, ctx.allowedThreads) }) },
+    run: async (ctx, a) => ({ items: ctx.store.threads(a.limit, ctx.namedThreads) }) },
   { name: "list_messages", level: "read", method: "GET", path: "/v1/threads/{threadId}/messages",
     summary: "Tin của một nhóm hoặc chat riêng, mới nhất trước. Lọc theo chữ và khoảng thời gian", params: { threadId, ...query, from: range.from, to: range.to },
-    run: async (ctx, a) => ({ items: await ctx.addNames(await ctx.store.messages(a.threadId, { ...a, ...between(a) })) }) },
+    run: async (ctx, a) => {
+      const items = await ctx.addNames(await ctx.store.messages(a.threadId, { ...a, ...between(a) }));
+      return { items, ...mayMiss(ctx, a, items, ctx.store.typeOf(a.threadId)) };
+    } },
   { name: "search_messages", level: "read", method: "GET", path: "/v1/messages",
-    summary: "Tìm tin trong mọi hội thoại, mới nhất trước. Gõ không dấu cũng ra tin có dấu",
+    summary: "Tìm tin trong mọi hội thoại được đọc, mới nhất trước. Gõ không dấu cũng ra tin có dấu",
     params: { q: str("Các chữ cần có trong tin"), threadId: { ...threadId, description: "Chỉ tìm trong hội thoại này" }, senderId: { ...userId, description: "Chỉ tin của người này" }, from: range.from, to: range.to, limit }, required: ["q"],
     run: async (ctx, a) => {
       const r = await ctx.store.search({ ...a, ...between(a), threads: a.threadId ? [a.threadId] : ctx.allowedThreads });
-      return { items: await ctx.addNames(r.items), more: r.more };
+      return { items: await ctx.addNames(r.items), more: r.more, ...mayMiss(ctx, a, r.items, a.threadId && ctx.store.typeOf(a.threadId)),
+        ...(!a.threadId && ctx.readPlaces !== undefined && { note: `Mới tìm trong ${ctx.readPlaces} nơi người dùng đã cho đọc. Muốn tìm ở nơi khác thì gọi lại với threadId của nơi đó, người dùng sẽ được hỏi.` }) };
     } },
   { name: "list_attachments", level: "read", method: "GET", path: "/v1/threads/{threadId}/attachments",
     summary: "Tệp, ảnh và link trong một hội thoại",
     params: { threadId, kind: { type: "string", enum: ["file", "image", "link"], description: "Chỉ lấy một loại" }, ...query },
     run: async (ctx, a) => ({ items: await ctx.store.attachments(a.threadId, a) }) },
+  { name: "view_image", level: "read", method: "GET", path: "/v1/threads/{threadId}/messages/{msgId}/image",
+    summary: "Xem ảnh trong một tin. Dùng khi tin có attachment.kind là image và cần biết ảnh có gì",
+    params: { threadId, msgId: { ...msgId, pattern: "^c?[0-9]{5,25}$" } }, run: async (ctx, a) => {
+      const m = keyOf(ctx, a), saved = ctx.store.image(a.threadId, a.msgId);
+      if (saved) return saved;
+      const got = await loadImage(m, ctx.fetch);
+      ctx.store.keepImage(a.threadId, m, got);
+      return got;
+    } },
   { name: "send_message", level: "send", method: "POST", path: "/v1/threads/{threadId}/messages",
     summary: "Gửi tin chữ, có thể nhắc tên và trích dẫn", params: { threadId, threadType, ...messageBody }, required: ["text"],
     run: (ctx, a) => sendText(ctx, a.threadId, kindOf(a.threadType), a) },
@@ -205,11 +225,11 @@ export const FUNCTIONS = [
     params: { threadId, scheduleId: str("ID lịch, lấy từ list_schedules") }, run: async (ctx, a) => ctx.schedules.remove(a.scheduleId, a.threadId) },
 
   // ── Nhóm: đọc ─────────────────────────────────────────────────────────
-  { name: "list_groups", level: "read", method: "GET", path: "/v1/groups", summary: "Các nhóm tài khoản đang ở", params: query,
+  { name: "list_groups", level: "read", method: "GET", path: "/v1/groups", summary: "Các nhóm tài khoản đang ở: tên, mã, số người. total là tổng số nhóm; chỉ cần đếm thì đặt limit 1. Chi tiết: get_group", params: query,
     run: async (ctx, a) => {
       const ids = Object.keys((await ctx.api.getAllGroups())?.gridVerMap ?? {});
       const rows = [];
-      for (const part of splitIds(ids)) rows.push(...Object.values((await ctx.api.getGroupInfo(part))?.gridInfoMap ?? {}).map(shortGroup));
+      for (const part of splitIds(ids)) rows.push(...Object.values((await ctx.api.getGroupInfo(part))?.gridInfoMap ?? {}).map((g) => ({ groupId: g.groupId, name: g.name, totalMember: g.totalMember })));
       return filterRows(rows, a, (g) => g.name);
     } },
   { name: "get_group", level: "read", method: "GET", path: "/v1/groups/{groupId}", summary: "Thông tin và cài đặt một nhóm", params: { groupId },

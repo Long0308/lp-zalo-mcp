@@ -1,10 +1,10 @@
 # Chức năng của lp-zalo-mcp
 
-154 hàm. Tên hàm là tên công cụ MCP; cột REST là đường gọi tương ứng. Tệp này sinh tự động từ mã nguồn, đừng sửa tay.
+155 hàm. Tên hàm là tên công cụ MCP; cột REST là đường gọi tương ứng. Tệp này sinh tự động từ mã nguồn, đừng sửa tay.
 
 Tham số có dấu `*` là bắt buộc. Cách cài và cách nối xem [README](README.md).
 
-## Đọc (`read`, 49 hàm)
+## Đọc (`read`, 50 hàm)
 
 Không thay đổi gì. Khoá của agent có sẵn mức này.
 
@@ -15,14 +15,15 @@ Không thay đổi gì. Khoá của agent có sẵn mức này.
 | `get_user` | Hồ sơ công khai của một người | userId* | `GET /v1/users/{userId}` |
 | `list_threads` | Các hội thoại đã có tin, mới nhất trước | limit | `GET /v1/threads` |
 | `list_messages` | Tin của một nhóm hoặc chat riêng, mới nhất trước. Lọc theo chữ và khoảng thời gian | threadId*, q, limit, from, to | `GET /v1/threads/{threadId}/messages` |
-| `search_messages` | Tìm tin trong mọi hội thoại, mới nhất trước. Gõ không dấu cũng ra tin có dấu | q*, threadId, senderId, from, to, limit | `GET /v1/messages` |
+| `search_messages` | Tìm tin trong mọi hội thoại được đọc, mới nhất trước. Gõ không dấu cũng ra tin có dấu | q*, threadId, senderId, from, to, limit | `GET /v1/messages` |
 | `list_attachments` | Tệp, ảnh và link trong một hội thoại | threadId*, kind, q, limit | `GET /v1/threads/{threadId}/attachments` |
+| `view_image` | Xem ảnh trong một tin. Dùng khi tin có attachment.kind là image và cần biết ảnh có gì | threadId*, msgId* | `GET /v1/threads/{threadId}/messages/{msgId}/image` |
 | `list_sent_messages` | Tin do tài khoản này gửi trong một khoảng thời gian, còn khoá thu hồi. Gọi trước recall_messages để xem trước | threadId*, from*, to*, q | `GET /v1/threads/{threadId}/sent-messages` |
 | `list_events` | Cảm xúc, thu hồi và thay đổi nhóm vừa xảy ra | threadId*, limit | `GET /v1/threads/{threadId}/events` |
 | `list_documents` | Tệp, ảnh, link trong My Documents | kind, q, limit | `GET /v1/documents` |
 | `list_reminders` | Nhắc hẹn trong hội thoại | threadId*, threadType, limit | `GET /v1/threads/{threadId}/reminders` |
 | `list_schedules` | Các lịch gửi tin của cổng: gửi gì, vào đâu, lượt kế, kết quả lượt trước | threadId | `GET /v1/schedules` |
-| `list_groups` | Các nhóm tài khoản đang ở | q, limit | `GET /v1/groups` |
+| `list_groups` | Các nhóm tài khoản đang ở: tên, mã, số người. total là tổng số nhóm; chỉ cần đếm thì đặt limit 1. Chi tiết: get_group | q, limit | `GET /v1/groups` |
 | `get_group` | Thông tin và cài đặt một nhóm | groupId* | `GET /v1/groups/{groupId}` |
 | `list_group_members` | Thành viên nhóm kèm vai trò | groupId*, q, limit | `GET /v1/groups/{groupId}/members` |
 | `list_pending_members` | Người đang chờ duyệt vào nhóm | groupId* | `GET /v1/groups/{groupId}/pending-members` |
@@ -193,7 +194,7 @@ Agent chỉ xin, người dùng tự bấm trong ứng dụng hoặc trên trang
 | Công cụ | Việc |
 |---|---|
 | `allow_sending` | Xin người dùng cho gửi tin, tệp, @nhắc tên, nhắc hẹn, ghi chú, bình chọn và đặt lịch trong một nhóm hoặc chat riêng. Người dùng tự bấm đồng ý. Chỉ gọi khi người dùng muốn gửi vào đó |
-| `stop_sending` | Bỏ quyền gửi vào một nhóm hoặc chat riêng. Người dùng được hỏi lại, đồng ý thì có hiệu lực ngay |
-| `sync_history` | Xin người dùng cho lấy tin cũ từ điện thoại về máy này, kể cả chat riêng. Người dùng đồng ý ở đây rồi bấm tiếp trên điện thoại. Đang lấy thì gọi lại để xem tiến độ |
+| `stop_sending` | Bỏ quyền gửi vào một nhóm hoặc chat riêng, vẫn đọc được. Người dùng được hỏi lại, đồng ý thì có hiệu lực ngay |
+| `sync_history` | Lấy tin cũ từ điện thoại về máy này, gồm mọi nhóm và chat riêng. Chỉ gọi khi người dùng muốn. Họ đồng ý một lần, trên điện thoại. Gọi lại để xem tiến độ |
 | `sign_out` | Xin người dùng cho đăng xuất tài khoản Zalo khỏi máy này. Người dùng tự bấm đồng ý |
-| `open_manager` | Mở trang quản lý trên máy người dùng: quét QR đăng nhập, đăng xuất, quyền gửi, ứng dụng đã nối, lịch nhắc |
+| `open_manager` | Mở trang quản lý trên máy người dùng: quét QR đăng nhập, đăng xuất, xem và bỏ quyền đọc, quyền gửi, ứng dụng đã nối, lịch nhắc |

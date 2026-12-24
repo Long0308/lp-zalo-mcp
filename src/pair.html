@@ -23,6 +23,7 @@
   li { display:flex; gap:12px 16px; align-items:center; justify-content:space-between; padding:12px 0; border-top:1px solid var(--line); }
   li > div { min-width:0; overflow-wrap:anywhere; }
   li small { display:block; color:var(--dim); font-size:14px; } li small.bad { color:var(--bad); }
+  .acts { display:flex; flex:none; gap:8px; }
   li.empty { color:var(--dim); }
   .find { display:flex; gap:8px; margin:12px 0 4px; }
   .add { margin-top:16px; } .add b { font-weight:600; } .add p { margin:0; font-size:14px; }
@@ -40,13 +41,13 @@
   .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px; }
   select { font:inherit; min-height:44px; border:1px solid var(--line); border-radius:8px; padding:0 10px; color:var(--ink); background:var(--bg); }
   label.tick { display:flex; gap:8px; align-items:center; margin-bottom:16px; } label.tick input { flex:none; width:20px; min-height:20px; margin:0; }
-  #hist b { font-weight:600; } #hist p { margin:0; } #syncing { margin-top:12px; font-weight:600; } #syncing:empty { display:none; }
+  #hist b { font-weight:600; } #hist p { margin:0; } #syncing { margin-top:12px; font-weight:600; } #syncing:empty { display:none; } #hist #holes { margin:8px 0; } #stopSync { margin-top:8px; } #hist #picsRow { margin:16px 0 4px; }
   dialog { width:min(520px, calc(100vw - 32px)); border:1px solid var(--line); border-radius:12px; padding:24px; color:var(--ink); background:var(--bg); }
   dialog::backdrop { background:rgba(10,37,64,.45); } dialog .row { justify-content:flex-end; margin-top:0; }
   button.danger { background:var(--bad); border-color:var(--bad); } button.danger:hover { background:#A80000; }
   footer { color:var(--dim); font-size:14px; max-width:75ch; }
   [hidden] { display:none !important; }
-  @media (max-width:560px) { .account.pairing { grid-template-columns:1fr; } .qr { max-width:280px; } section { padding:20px 16px; } }
+  @media (max-width:560px) { .account.pairing { grid-template-columns:1fr; } .qr { max-width:280px; } section { padding:20px 16px; } li:has(.acts) { flex-wrap:wrap; } }
 </style>
 <main>
   <header><h1>Zalo trên máy này</h1><p id="lead"></p></header>
@@ -62,7 +63,7 @@
         <div>
           <h2>Tài khoản</h2>
           <div id="status" role="status" aria-live="polite"></div>
-          <p id="how">Mở Zalo trên điện thoại, chọn quét mã QR, quét mã này rồi bấm xác nhận.</p>
+          <p id="how">Mở Zalo trên điện thoại, chọn quét mã QR, quét mã này rồi bấm xác nhận. Màn hình xác nhận có ô đồng bộ tin nhắn thì chọn luôn, khỏi phải đồng ý lần nữa.</p>
           <label class="tick" id="also"><input type="checkbox" id="withOld" checked> Ghép xong lấy luôn tin cũ 30 ngày từ điện thoại</label>
           <button id="go" type="button">Lấy mã QR</button>
           <button id="off" type="button" class="plain off" hidden>Đăng xuất</button>
@@ -72,27 +73,37 @@
     <section id="hist">
       <h2>Tin đã lưu</h2>
       <p id="stored"></p>
+      <p id="holes" class="bad" hidden></p>
       <div class="row" id="pull">
         <select id="days" aria-label="Lấy tin trong khoảng"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="90">90 ngày</option><option value="365">1 năm</option></select>
         <button id="sync" type="button" class="plain">Lấy tin cũ từ điện thoại</button>
         <button id="keep" type="button" class="plain off"></button>
       </div>
       <div id="syncing" role="status" aria-live="polite"></div>
+      <button id="stopSync" type="button" class="plain" hidden>Thôi chờ</button>
+      <label class="tick" id="picsRow"><input type="checkbox" id="pics"> Giữ cả ảnh trên máy này</label>
+      <p id="picsNote"></p>
     </section>
     <section>
-      <h2>Quyền gửi</h2>
-      <p>Agent đọc được mọi hội thoại, nhưng chỉ gửi được vào những nơi có trong danh sách này: tin, tệp, @nhắc tên, nhắc hẹn, ghi chú, bình chọn và lịch nhắc. Cách nhanh hơn: nói với agent “cho gửi vào nhóm Dự án”, rồi bấm đồng ý khi được hỏi.</p>
+      <h2>Quyền của agent</h2>
+      <p>Mỗi nhóm hay chat riêng, agent phải hỏi bạn một lần trước khi đọc, và hỏi riêng trước khi gửi. Nơi đã đồng ý nằm trong danh sách này, bỏ lúc nào cũng được. Tên và số lượng nhóm thì agent xem được mà không hỏi.</p>
       <div id="keys"></div>
     </section>
     <section>
       <h2>Ứng dụng AI</h2>
-      <p>Nối xong thì mở lại ứng dụng để thấy công cụ Zalo.</p>
+      <p>Nối xong thì thoát hẳn ứng dụng rồi mở lại để thấy công cụ Zalo. Đóng cửa sổ thôi thì nhiều ứng dụng vẫn chạy ngầm.</p>
       <ul id="agents"></ul>
     </section>
     <section>
       <h2>Lịch nhắc</h2>
       <p>Đặt bằng cách nói với agent, ví dụ “16:30 thứ Hai đến thứ Sáu, nhắc An trong nhóm Dự án nộp báo cáo”. Máy phải bật vào giờ đó.</p>
       <ul id="schedules"></ul>
+    </section>
+    <section id="ver" hidden>
+      <h2>Phiên bản</h2>
+      <p id="verNow" role="status" aria-live="polite"></p>
+      <label class="tick" id="verAutoRow"><input type="checkbox" id="verAuto"> Tự cập nhật khi GitHub có bản mới</label>
+      <button id="verGo" type="button" class="plain"></button>
     </section>
   </div>
   <dialog id="leave" aria-labelledby="leaveTitle">
@@ -168,29 +179,46 @@
     $("stored").textContent = hist.error ?? (!hist.on ? "Đang tắt. Agent chỉ thấy tin tới từ lúc cổng khởi động, tắt máy là mất."
       : [hist.messages === null ? "Đăng nhập để mở tin đã lưu." : hist.messages ? `${num(hist.messages)} tin từ ${dmy(hist.oldest)}, ${(hist.bytes / 1e6).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} MB.` : "Chưa có tin nào.",
         `Giữ ${hist.days} ngày, mã hoá AES-256; ${KEPT[hist.protectedBy] ?? "khoá do máy này giữ"}.`].join(" "));
+    const hole = hist.gaps?.[0], when = (ms) => new Date(ms).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "numeric" });
+    $("holes").hidden = !on || !hole || run;
+    if (hole) $("holes").textContent = `Có thể thiếu tin ${hole.threadType === "group" ? "nhóm" : "chat riêng"} từ ${when(hole.from)} đến ${when(hole.to)}${hist.gaps.length > 1 ? ` và ${hist.gaps.length - 1} khoảng khác` : ""}, vì lúc đó cổng không chạy. Lấy tin cũ từ điện thoại để bù.`;
+    $("picsRow").hidden = $("picsNote").hidden = !on || !hist.on || !!hist.error; $("pics").checked = hist.images;
+    $("picsNote").textContent = hist.images ? `${num(hist.savedImages)} ảnh đã giữ, mã hoá như tin.${hist.imagesFull ? " Đã đầy 2 GB nên không giữ thêm." : ""}` : "Zalo xoá dần ảnh cũ khỏi máy chủ. Bật để tải sẵn ảnh 30 ngày gần đây và ảnh mới, tối đa 2 GB.";
+    $("stopSync").hidden = !run || !["asking", "confirm"].includes(y.step);
     $("days").hidden = $("sync").hidden = !on || !hist.on || !!hist.error; $("sync").disabled = run;
     $("keep").textContent = hist.on ? "Tắt lưu và xoá" : "Bật lưu"; $("keep").className = hist.on ? "plain off" : "plain";
     $("syncing").className = y?.state === "failed" ? "bad" : y?.state === "done" ? "good" : "";
-    $("syncing").textContent = !y ? "" : !run ? y.message : y.step === "saving" ? "Đang lưu…" : y.step === "receiving" ? `Đang nhận: ${num(y.doneConversations)}/${num(y.conversations)} hội thoại, ${num(y.messages)} tin. Giữ Zalo mở trên điện thoại.` : "Mở Zalo trên điện thoại rồi bấm đồng ý đồng bộ. Điện thoại ghi tên máy này là Chrome - Windows.";
+    $("syncing").textContent = !y ? "" : !run ? y.message : y.step === "saving" ? "Đang lưu…" : y.step === "receiving" ? `Đang nhận: ${num(y.doneConversations)}/${num(y.conversations)} hội thoại, ${num(y.messages)} tin. Giữ Zalo mở trên điện thoại.` : y.step === "confirm" ? "Điện thoại đang hỏi: bấm đồng ý đồng bộ, giữ Zalo mở tới khi xong. Điện thoại ghi tên máy này là Chrome - Windows." : "Đang chờ điện thoại, tối đa 10 phút. Mở Zalo trên điện thoại rồi bấm đồng ý đồng bộ. Điện thoại ghi tên máy này là Chrome - Windows.";
   }
 
   async function learnNames(ids) {
+    if (ids.filter((id) => !names.has(id)).length > 3) for (const [id, name, note] of await search("", 200).catch(() => [])) { names.set(id, name); kinds.set(id, note); } // nhiều nơi thì hỏi một lượt
     for (const id of ids) if (!names.has(id)) {
       try { const g = await call("GET", "/v1/groups/" + id); names.set(id, g.name); kinds.set(id, `Nhóm ${g.totalMember} người`); }
       catch { try { names.set(id, (await call("GET", "/v1/users/" + id)).displayName); kinds.set(id, "Chat riêng"); } catch { /* để nguyên số */ } }
     }
   }
   const search = async (q, limit) => {
-    const s = `?limit=${limit}&q=` + encodeURIComponent(q);
+    const s = `?limit=${limit}` + (q && "&q=" + encodeURIComponent(q));
     const [g, f] = await Promise.all([call("GET", "/v1/groups" + s), call("GET", "/v1/friends" + s)]);
     return [...g.items.map((x) => [x.groupId, x.name, `Nhóm ${x.totalMember} người`]), ...f.items.map((x) => [x.userId, x.displayName, "Chat riêng"])];
   };
 
   function drawKeys(keys) {
     $("keys").replaceChildren(...keys.filter((k) => !k.levels.includes("owner")).map((k) => {
-      const to = k.writeThreads ?? [];
-      const save = (threads) => call("PUT", `/v1/keys/${k.id}/send-threads`, { threads }).then(() => null);
+      const write = k.writeThreads ?? [], read = k.readThreads, to = [...new Set([...(read ?? []), ...write])];
       const free = k.levels.some((l) => ["send", "admin", "danger"].includes(l)) && !k.writeThreads; // khoá tạo tay bằng dòng lệnh
+      const saveWrite = (threads) => call("PUT", `/v1/keys/${k.id}/send-threads`, { threads }).then(() => null);
+      const saveRead = (id, on) => call(on ? "PUT" : "DELETE", `/v1/keys/${k.id}/read-threads/${id}`).then(() => null);
+      const acts = (...b) => el("div", { className: "acts" }, ...b);
+      const place = (id) => {
+        const name = names.get(id) ?? id, sends = write.includes(id), note = "Lịch nhắc ở đó cũng ngừng gửi.";
+        const drop = read ? btn("Bỏ quyền", "plain off", sure(`Bỏ quyền ở “${name}”? Agent không đọc${sends ? " và không gửi" : ""} được nữa, muốn dùng lại phải hỏi bạn.${sends ? " " + note : ""}`, () => saveRead(id, false)))
+          : btn("Bỏ quyền", "plain off", sure(`Bỏ quyền gửi vào “${name}”? ${note}`, () => saveWrite(write.filter((x) => x !== id))));
+        const send = !read || free ? "" : sends ? btn("Thôi gửi", "plain", sure(`Thôi cho gửi vào “${name}”? Agent vẫn đọc được. ${note}`, () => saveWrite(write.filter((x) => x !== id))))
+          : btn("Cho gửi", "plain", sure(`Cho agent gửi vào “${name}”? Tin đi ra dưới tên bạn.`, () => saveWrite([...write, id])));
+        return row(name, [sends ? (read ? "Đọc và gửi" : "Được gửi") : "Chỉ đọc", kinds.get(id), tail(id)].filter(Boolean).join(" · "), acts(send, drop));
+      };
       const hits = el("ul"), q = el("input", { type: "search", placeholder: "Tên nhóm hoặc tên bạn bè" });
       q.setAttribute("aria-label", q.placeholder);
       const find = el("form", { className: "find" }, q, el("button", { className: "plain", textContent: "Tìm" }));
@@ -201,33 +229,36 @@
           const found = await search(q.value.trim(), 8), all = found.filter(([id]) => !to.includes(id));
           for (const [id, name] of all) names.set(id, name);
           const twin = (id, name) => found.some(([i, n]) => i !== id && plain(n) === plain(name));
-          hits.replaceChildren(...(all.length ? all.map(([id, name, note]) => row(name, [note, tail(id), twin(id, name) ? "trùng tên với dòng khác" : ""].filter(Boolean).join(" · "), btn("Cho gửi", "", act(() => save([...to, id]))), twin(id, name))) : [el("li", { className: "empty", textContent: "Không thấy hội thoại nào." })]));
+          hits.replaceChildren(...(all.length ? all.map(([id, name, note]) => row(name, [note, tail(id), twin(id, name) ? "trùng tên với dòng khác" : ""].filter(Boolean).join(" · "),
+            acts(read ? btn("Cho đọc", "", act(() => saveRead(id, true))) : "", free ? "" : btn(read ? "Đọc và gửi" : "Cho gửi", read ? "plain" : "", act(() => saveWrite([...write, id])))), twin(id, name)))
+            : [el("li", { className: "empty", textContent: found.length ? "Những nơi tìm thấy đều đã có trong danh sách trên." : "Không thấy hội thoại nào." })]));
         } catch (x) { hits.replaceChildren(row(x.message)); }
       };
       const until = k.expiresAt ? `hạn ${k.expiresAt.slice(0, 10).split("-").reverse().join("/")}` : "không có hạn";
+      const wide = [read || !k.levels.includes("read") ? "" : k.threads ? `Đọc được ${k.threads.length} hội thoại đã khai bằng dòng lệnh` : "Đọc được mọi hội thoại, cấp bằng dòng lệnh",
+        free ? (k.threads ? `Gửi được vào ${k.threads.length} hội thoại đã khai bằng dòng lệnh` : "Gửi được vào mọi hội thoại, cấp bằng dòng lệnh") : ""].filter(Boolean);
       return el("div", {},
-        el("ul", {}, row(k.name, `Khoá ${k.id}, ${until}`),
-          ...(free ? [row(k.threads ? `Gửi được vào ${k.threads.length} hội thoại đã khai bằng dòng lệnh` : "Gửi được vào mọi hội thoại, cấp bằng dòng lệnh")]
-            : to.length ? to.map((id) => row(names.get(id) ?? id, ["Được gửi", kinds.get(id), tail(id)].filter(Boolean).join(" · "), btn("Bỏ quyền", "plain off", sure(`Bỏ quyền gửi vào “${names.get(id) ?? id}”? Lịch nhắc ở đó cũng ngừng gửi.`, () => save(to.filter((x) => x !== id))))))
-            : [el("li", { className: "empty", textContent: "Chưa gửi được vào đâu. Khoá này chỉ đọc." })])),
-        ...(free ? [] : [el("div", { className: "add" }, el("b", { textContent: "Thêm nhóm hoặc người" }), el("p", { textContent: "Gõ tên, bấm Tìm, rồi bấm Cho gửi ở đúng dòng. Khoảng 10 giây sau agent gửi được." }), find, hits)]));
+        el("ul", {}, row(k.name, `Khoá ${k.id}, ${until}`), ...wide.map((x) => row(x)), ...to.map(place),
+          ...(to.length || free ? [] : [el("li", { className: "empty", textContent: read ? "Chưa đọc được nơi nào. Cứ hỏi AI về một nhóm, câu xin phép sẽ hiện ra." : "Chưa gửi được vào đâu." })])),
+        ...(free && !read ? [] : [el("div", { className: "add" }, el("b", { textContent: "Thêm nhóm hoặc người" }), el("p", { textContent: read ? "Không bắt buộc: agent tự hỏi khi cần. Muốn cho trước thì gõ tên, bấm Tìm, rồi chọn ở đúng dòng." : "Gõ tên, bấm Tìm, rồi bấm Cho gửi ở đúng dòng." }), find, hits)]));
     }));
   }
 
   // Ứng dụng AI không hiện được hộp hỏi thì câu hỏi hiện ở đây, agent đang chờ câu trả lời.
   function drawAsks(list) {
     document.title = (list.length ? "(Cần bạn trả lời) " : "") + "Zalo trên máy này · lp-zalo-mcp";
-    const answer = (id, action) => act(async () => { await call("PUT", "/v1/asks/" + id, { action }); return { message: action === "accept" ? "Đã đồng ý, quay lại ứng dụng AI được rồi" : "Đã từ chối, chưa làm gì" }; });
+    const answer = (id, action) => act(async () => { hot = Date.now() + 60_000; await call("PUT", "/v1/asks/" + id, { action }); return { message: action === "accept" ? "Đã đồng ý, quay lại ứng dụng AI được rồi" : "Đã từ chối, chưa làm gì" }; });
     $("asks").replaceChildren(...list.map((a) => el("div", { className: "want" }, el("h2", { textContent: "Agent đang xin phép" }), el("p", { textContent: a.text }), btn("Đồng ý", "", answer(a.id, "accept")), btn("Không", "plain", answer(a.id, "decline")))));
   }
 
   function drawAgents(list) {
     $("agents").replaceChildren(...(list.length ? list.map((a) => {
       const on = a.state === "connected";
-      const note = [APP[a.state] + (on ? `, tên “${a.names.join("”, “")}”` : ""), SKILL[a.skill], a.byHand && !on ? `ai nhắn được cho ${a.label} sẽ hỏi được tin Zalo của bạn` : ""].filter(Boolean).join(" · ");
-      const b = a.state === "none" || (on && ["old", "missing"].includes(a.skill)) ? btn(on ? "Cập nhật skill" : "Nối", "plain", act(() => call("PUT", "/v1/agents/" + a.id)))
+      const note = a.stale ? `Cần mở lại: ${a.label} chạy từ trước lúc nối hoặc nâng bản. ${a.canRestart ? "Bấm Mở lại." : "Thoát hẳn ứng dụng rồi mở lại."}` : [APP[a.state] + (on ? `, tên “${a.names.join("”, “")}”` : ""), SKILL[a.skill], a.byHand && !on ? `ai nhắn được cho ${a.label} sẽ hỏi được tin Zalo của bạn` : ""].filter(Boolean).join(" · ");
+      const b = a.stale && a.canRestart ? btn("Mở lại", "", sure(`Thoát hẳn ${a.label} rồi mở lại? Câu trả lời đang chạy dở và chữ chưa gửi sẽ mất.`, () => call("POST", `/v1/agents/${a.id}/restart`)))
+        : a.state === "none" || (on && ["old", "missing"].includes(a.skill)) ? btn(on ? "Cập nhật skill" : "Nối", "plain", act(() => call("PUT", "/v1/agents/" + a.id)))
         : on ? btn("Gỡ", "plain off", sure(`Gỡ Zalo khỏi ${a.label}?`, () => call("DELETE", "/v1/agents/" + a.id))) : "";
-      return row(a.label, note, b, ["name_taken", "unreadable"].includes(a.state));
+      return row(a.label, note, b, a.stale || ["name_taken", "unreadable"].includes(a.state));
     }) : [el("li", { className: "empty", textContent: "Không thấy ứng dụng AI nào trên máy." })]));
   }
 
@@ -240,23 +271,42 @@
     }) : [el("li", { className: "empty", textContent: "Chưa có lịch nào." })]));
   }
 
-  let timer, shown = "", asked = "[]";
+  let updating = false;
+  function drawVersion(u) {
+    $("ver").hidden = !u;
+    if (!u) return false;
+    const run = u.state === "running", fail = u.state === "failed" && u.to !== u.version;
+    updating = run;
+    $("verNow").className = fail ? "bad" : ""; $("verNow").style.whiteSpace = "pre-line";
+    $("verNow").textContent = run ? "Đang cài bản mới, mất khoảng một phút. Zalo và ứng dụng AI tự nối lại." : [`Đang dùng ${u.version}${u.available ? `, đã có bản ${u.latest}` : u.checkedAt && u.latest ? ", là bản mới nhất" : ""}.`,
+      u.state === "done" ? `Cập nhật lúc ${new Date(u.at).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}.` : "", u.unsupported, fail ? u.message : ""].filter(Boolean).join(" ");
+    $("verAutoRow").hidden = $("verGo").hidden = !!u.unsupported; $("verAuto").checked = u.auto; $("verGo").disabled = run;
+    $("verGo").textContent = u.available ? `Cập nhật lên ${u.latest}` : "Kiểm tra và cập nhật"; $("verGo").className = u.available ? "" : "plain";
+    return run;
+  }
+
+  let timer, shown = "", asked = "[]", hot = 0; // vừa trả lời một câu thì câu kế có thể tới ngay
   async function poll() {
     clearTimeout(timer);
     try {
       const o = await call("GET", "/v1/overview");
       $("lead").textContent = `lp-zalo-mcp ${o.version}, chỉ chạy trong máy này`;
-      const fast = drawSession(o.session) || o.asks.length > 0;
+      const moving = drawVersion(o.update), fast = drawSession(o.session) || o.asks.length > 0 || moving;
       // Chỉ vẽ lại khi có gì đổi, để không mất chữ đang gõ và chỗ đang bấm.
       if (JSON.stringify(o.asks) !== asked) { asked = JSON.stringify(o.asks); drawAsks(o.asks); }
       const now = JSON.stringify([o.keys, o.agents, o.schedules, o.session.state]);
       if (now !== shown) {
         shown = now;
-        if (o.session.state === "connected") await learnNames([...o.keys.flatMap((k) => k.writeThreads ?? []), ...o.schedules.map((s) => s.threadId)]);
+        if (o.session.state === "connected") await learnNames([...new Set([...o.keys.flatMap((k) => [...(k.readThreads ?? []), ...(k.writeThreads ?? [])]), ...o.schedules.map((s) => s.threadId)])]);
         drawKeys(o.keys); drawAgents(o.agents); drawSchedules(o.schedules);
       }
-      timer = setTimeout(poll, fast ? 1500 : 8000);
+      timer = setTimeout(poll, fast || Date.now() < hot ? 1500 : 8000);
     } catch (e) {
+      if (updating) { // cổng đang khởi động lại bằng bản mới; phiên của trang này hết theo bản cũ
+        $("verNow").textContent = e.status === 401 ? "Cập nhật xong. Trang mới vừa mở ở thẻ khác; không thấy thì chạy lp-zalo-mcp open." : "Đang đổi sang bản mới…";
+        if (e.status !== 401) timer = setTimeout(poll, 2000);
+        return;
+      }
       if (e.status === 401 || e.status === 403) { keep(""); $("panel").hidden = true; $("ask").hidden = false; $("lead").textContent = e.message; return; }
       $("status").textContent = e.status ? e.message : "Không nối được tới cổng."; $("status").className = "bad"; timer = setTimeout(poll, 4000);
     }
@@ -271,13 +321,21 @@
   $("ask").onsubmit = (e) => { e.preventDefault(); key = $("key").value.trim(); $("key").value = ""; open(); };
   $("go").onclick = act(() => call("POST", "/v1/session/pairing", { syncDays: !$("also").hidden && $("withOld").checked ? 30 : 0 }).then(() => null));
   $("sync").onclick = act(() => call("POST", "/v1/session/sync", { days: Number($("days").value) }).then(() => null));
+  $("stopSync").onclick = act(() => call("DELETE", "/v1/session/sync").then(() => null));
+  $("pics").onchange = (e) => {
+    const images = $("pics").checked;
+    if (!images && hist.savedImages && !confirm(`Tắt và xoá ${num(hist.savedImages)} ảnh đã giữ trên máy này? Ảnh Zalo đã xoá khỏi máy chủ thì không lấy lại được từ đây.`)) { $("pics").checked = true; return; }
+    act(() => call("PUT", "/v1/history", { images }).then(() => ({ message: images ? "Đã bật giữ ảnh" : "Đã tắt và xoá ảnh đã giữ" })))(e);
+  };
   $("keep").onclick = (e) => {
     if (!hist.on) return act(() => call("PUT", "/v1/history", { on: true }).then(() => ({ message: "Đã bật lưu tin" })))(e);
     if (confirm("Tắt lưu và xoá mọi tin đã lưu trên máy này? Không lấy lại được từ đây; tin trên điện thoại vẫn còn.")) act(() => call("PUT", "/v1/history", { on: false }).then(() => ({ message: "Đã tắt lưu và xoá tin đã lưu" })))(e);
   };
+  $("verAuto").onchange = act(() => call("PUT", "/v1/update", { auto: $("verAuto").checked }).then((u) => ({ message: u.auto ? "Đã bật tự cập nhật" : "Đã tắt tự cập nhật" })));
+  $("verGo").onclick = act(() => call("POST", "/v1/update").then((u) => ({ message: u.state === "running" ? `Đang lên bản ${u.latest}` : u.latest ? "Đang ở bản mới nhất" : "GitHub chưa có bản phát hành nào" })));
   const drawLeave = () => {
     const p = $("purge").checked, n = hist?.messages;
-    $("purgeNote").textContent = p ? `Mất hẳn${n ? ` ${num(n)} tin` : " mọi tin"} đã lưu của mọi tài khoản từng đăng nhập ở đây, quyền gửi, nhật ký và khoá mã hoá. Tin trên điện thoại vẫn còn.`
+    $("purgeNote").textContent = p ? `Mất hẳn${n ? ` ${num(n)} tin` : " mọi tin"} đã lưu của mọi tài khoản từng đăng nhập ở đây, quyền đọc và gửi, nhật ký và khoá mã hoá. Tin trên điện thoại vẫn còn.`
       : hist?.on ? "Tin đã lưu vẫn nằm trên máy, mã hoá. Đăng nhập lại đúng tài khoản này mới xem được." : "";
     $("leaveGo").textContent = p ? "Đăng xuất và xoá sạch" : "Đăng xuất"; $("leaveGo").className = p ? "danger" : "";
   };

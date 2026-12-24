@@ -16,7 +16,7 @@
 <rect x="536" y="60" width="178" height="100" rx="8" fill="#FFFFFF" stroke="#5B9BF5" stroke-width="1.5"/>
 <text x="625.0" y="96" class="t">Trang quản lý</text>
 <text x="625.0" y="116" class="s">mã QR · tin đã lưu</text>
-<text x="625.0" y="135" class="s">quyền gửi · ứng dụng · lịch</text>
+<text x="625.0" y="135" class="s">quyền · ứng dụng · lịch</text>
 
 <rect x="36" y="212" width="300" height="58" rx="8" fill="#FFFFFF" stroke="#5B9BF5" stroke-width="1.5"/>
 <text x="186.0" y="236.5" class="t">lp-zalo-mcp mcp</text>
@@ -33,7 +33,7 @@
 
 <rect x="216" y="382" width="154" height="96" rx="8" fill="#FFFFFF" stroke="#5B9BF5" stroke-width="1.5"/>
 <text x="293.0" y="416" class="t">2. Hỏi bạn</text>
-<text x="293.0" y="436" class="s">khi xin quyền gửi,</text>
+<text x="293.0" y="436" class="s">khi xin quyền,</text>
 <text x="293.0" y="455" class="s">xoá, thu hồi</text>
 
 <path d="M370 430L378 430" stroke="#0B4FD9" stroke-width="1.8" fill="none"/>

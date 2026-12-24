@@ -7,36 +7,53 @@ import { LoginQRCallbackEventType, Zalo } from "zca-js";
 
 import { HttpError } from "./errors.js";
 import { imageSize } from "./files.js";
+import { phoneOffer } from "./phone-offer.js";
 
 const DISPLACED = new Set([3000, 3003]); // bị phiên web khác chiếm chỗ ⇒ KHÔNG giành lại, tránh hai bên đá nhau
 const options = { selfListen: true, logging: false, checkUpdate: false,
   imageMetadataGetter: async (p) => { const b = fs.readFileSync(p); return { size: b.length, ...imageSize(b) }; } };
 
-const OLD_PAGES = 10;
+const OLD_PAGES = 10, MAX_PAGES = 40, REFILL_MS = 30_000;
 const LOGOUT_MS = 15_000;
-const DAY = 864e5, READY_MS = 30_000;
+const DAY = 864e5, READY_MS = 30_000, CONFIRM_MS = 10 * 60_000, ASK_PHONE = 590;
 
 // Lý do điện thoại không gửi tin, theo mã rồi theo câu báo của zca-js.
 const PHONE = { 6: "Bạn đã bấm từ chối trên điện thoại.", 7: "Việc đồng bộ đã bị huỷ trên điện thoại.", 8: "Điện thoại đang đồng bộ với máy khác, đợi xong rồi thử lại.", 9: "Điện thoại không đủ chỗ trống để đồng bộ.", 10: "Zalo trên điện thoại đang đăng xuất." };
-const why = (e) => (e?.name === "ZcaApiError" && PHONE[e.code]) || [[/not confirmed/, "Chưa thấy bấm đồng ý trên điện thoại."], [/did not answer|come back online/, "Điện thoại không trả lời. Mở Zalo trên điện thoại, có mạng, rồi thử lại."], [/stopped sending/, "Điện thoại ngừng gửi giữa chừng. Giữ Zalo mở trên điện thoại rồi thử lại, hoặc chọn khoảng ngắn hơn."]]
+const why = (e) => (e?.name === "ZcaApiError" && PHONE[e.code]) || [[/not compatible|crashed/, "Zalo vừa đổi phần đồng bộ nên bản này chưa đọc được. Thử lại không giúp gì, cần bản lp-zalo-mcp mới hơn. Tin của nhóm vẫn lấy được bằng list_group_history."], [/not confirmed/, "Chưa thấy bấm đồng ý trên điện thoại."], [/did not answer|come back online/, "Điện thoại không trả lời. Mở Zalo trên điện thoại, có mạng, rồi thử lại."], [/stopped sending/, "Điện thoại ngừng gửi giữa chừng. Giữ Zalo mở trên điện thoại rồi thử lại, hoặc chọn khoảng ngắn hơn."]]
   .find(([re]) => re.test(e?.message))?.[1] || "Đồng bộ không thành công, thử lại sau.";
 
 // Sổ tin nằm trong bộ nhớ nên khởi động lại là trống: mỗi lần nối, xin Zalo gửi lại tin kể từ lúc thiết bị này đăng nhập.
-export function refill(listener) {
-  const page = [0, 0], cursor = [null, null];
+// Có sổ trên đĩa thì xin lùi cho tới mốc chắc chắn đã đủ tin; không tới được thì ghi lại khoảng có thể thiếu.
+export function refill(listener, archive = null, live = () => true) {
+  const at = [null, null];
+  const safe = (fn) => { if (archive && live()) try { fn(); } catch (e) { console.error("[lp-zalo-mcp] ghi khoảng thiếu tin:", e.message); } };
+  const settle = (type) => { const s = at[type]; safe(() => archive.covered(type, s.oldest, s.last)); };
+  const arm = (type) => { clearTimeout(at[type].timer); at[type].timer = setTimeout(settle, REFILL_MS, type); at[type].timer.unref(); };
   listener.on("cipher_key", () => {
-    for (const type of [0, 1]) { page[type] = 1; cursor[type] = null; listener.requestOldMessages(type); }
+    listener.ws?.on?.("message", () => safe(() => archive.heard()));
+    for (const type of [0, 1]) {
+      clearTimeout(at[type]?.timer);
+      at[type] = { page: 1, cursor: null, oldest: Date.now(), last: null };
+      safe(() => { at[type].last = archive.since(type); });
+      arm(type);
+      listener.requestOldMessages(type);
+    }
   });
   listener.on("old_messages", (msgs, type) => {
-    const oldest = msgs.reduce((a, m) => (!a || Number(m.data.ts) < Number(a.data.ts) ? m : a), null)?.data.msgId;
-    if (!oldest || oldest === cursor[type] || page[type] >= OLD_PAGES) return;
-    page[type]++; cursor[type] = oldest;
-    listener.requestOldMessages(type, String(oldest));
+    const s = at[type], first = msgs.reduce((a, m) => (!a || Number(m.data.ts) < Number(a.data.ts) ? m : a), null)?.data;
+    if (!s) return;
+    if (first) s.oldest = Math.min(s.oldest, Number(first.ts) || s.oldest);
+    const joined = s.last === null || s.oldest <= s.last;
+    const end = !first || first.msgId === s.cursor || s.page >= (joined ? OLD_PAGES : MAX_PAGES);
+    if (joined || end) { clearTimeout(s.timer); settle(type); } else arm(type);
+    if (end) return;
+    s.page++; s.cursor = first.msgId;
+    listener.requestOldMessages(type, String(first.msgId));
   });
 }
 
 export class Session {
-  #core; #vault; #file; #plain; #abort = null; #api = null; #gen = 0; #ready = null;
+  #core; #vault; #file; #plain; #abort = null; #api = null; #gen = 0; #ready = null; #call = null;
   sync = null; state = "unpaired"; qr = null; scannedBy = null; account = null; message = null;
 
   constructor(core) {
@@ -137,7 +154,7 @@ export class Session {
       this.#write({ ...creds, uid });
       if (before !== uid) this.#core.forget(); // tài khoản khác: không để lẫn tin và lịch cũ
       await this.#use(api);
-      if (syncDays && this.#core.archive?.ready) this.startSync({ days: syncDays });
+      if (syncDays && this.#core.archive?.ready) this.startSync({ days: syncDays }, true);
     }).catch((e) => {
       this.state = "unpaired";
       this.message ??= "Ghép không thành công, hãy thử lại.";
@@ -177,31 +194,58 @@ export class Session {
   }
 
   // Xin điện thoại gửi tin cũ sang, như nút đồng bộ của Zalo Web. Chạy nền; xem tiến độ ở status().sync.
-  startSync({ days = 30 } = {}) {
+  // justPaired: vừa quét QR xong, điện thoại có thể đã đồng ý sẵn (phone-offer.js).
+  startSync({ days = 30 } = {}, justPaired = false) {
     if (!Number.isInteger(days) || days < 1 || days > 3650) throw new HttpError(400, "invalid_argument", "days phải là số ngày, từ 1 đến 3650.");
     if (this.state !== "connected") throw new HttpError(409, "not_paired", "Chưa đăng nhập Zalo.");
     const { archive, store } = this.#core;
     if (!archive?.ready) throw new HttpError(409, "history_off", archive?.error ?? "Đang tắt lưu tin trên máy này. Bật lại rồi mới lấy tin cũ được.");
     if (this.sync?.state === "running") return this.sync;
-    const api = this.#api, s = this.sync = { state: "running", step: "asking", days: Math.min(days, archive.options.days), conversations: 0, doneConversations: 0, messages: 0, startedAt: Date.now() };
-    const alive = () => this.sync === s && this.#api === api;
+    const api = this.#api, l = api.listener, s = this.sync = { state: "running", step: "asking", days: Math.min(days, archive.options.days), conversations: 0, doneConversations: 0, messages: 0, startedAt: Date.now() };
+    const alive = () => this.sync === s && this.#api === api, from = s.startedAt - s.days * DAY;
+    const call = this.#call = { listener: l, syncId: null, end: null }; // end: câu báo khi dừng giữa chừng
     (async () => {
       await this.#ready;
-      const r = await api.syncMessages({ from: s.startedAt - s.days * DAY, confirmTimeout: 180_000, batchTimeout: 60_000, onProgress: (p) => {
-        if (p.type === "device_status") { if ([4, 5].includes(p.status)) s.step = "receiving"; }
-        else if (p.type === "conversations") Object.assign(s, { step: "receiving", conversations: p.total });
+      const key = justPaired ? await phoneOffer(l) : null;
+      // zca-js luôn gửi khoá rỗng và không cho biết mã lượt: thêm lúc lệnh đi qua, xong thì trả lại như cũ.
+      const send = l.sendRequest;
+      if (send) l.sendRequest = (cmd, sub, data, ms) => {
+        if (cmd === ASK_PHONE && call.end) return Promise.reject(new Error("stopped before asking"));
+        if (cmd === ASK_PHONE) call.syncId = data.syncId;
+        return send.call(l, cmd, sub, key && cmd === ASK_PHONE && data.req?.type === "conversation" ? { ...data, tempKey: key } : data, ms);
+      };
+      const r = await api.syncMessages({ from, confirmTimeout: CONFIRM_MS, batchTimeout: 60_000, onProgress: (p) => {
+        if (p.type === "device_status") {
+          if ([4, 5].includes(p.status)) s.step = "receiving";
+          else if (p.status === 3 && s.step === "asking") s.step = "confirm"; // điện thoại đang hiện câu hỏi
+        } else if (p.type === "conversations") Object.assign(s, { step: "receiving", conversations: p.total });
         else Object.assign(s, { doneConversations: p.conversations, messages: p.messages });
-      } });
+      } }).finally(() => { if (send) delete l.sendRequest; });
+      if (call.end) throw new Error("stopped");
       s.step = "saving";
       const added = await store.addSynced(r.conversations, String(api.getOwnId()), alive);
       if (!alive()) { Object.assign(s, { state: "failed", step: null, added, finishedAt: Date.now(), message: `Mất kết nối giữa chừng, mới lưu được ${added} tin. Lấy lại một lần nữa; tin đã lưu không bị trùng.` }); return; }
       const skipped = r.errors.length + r.conversations.filter((c) => !c.threadId).length;
+      if (!skipped) for (const type of [0, 1]) archive.covered(type, from);
       Object.assign(s, { state: "done", step: null, added, finishedAt: Date.now(), message: `Đã lấy ${added} tin mới từ ${r.conversations.length} hội thoại trong ${s.days} ngày.${skipped ? ` ${skipped} phần điện thoại không gửi được.` : ""}` });
     })().catch((e) => {
-      console.error("[lp-zalo-mcp] đồng bộ từ điện thoại:", e?.message ?? e);
-      Object.assign(s, { state: "failed", step: null, finishedAt: Date.now(), message: why(e) });
+      if (!call.end) console.error("[lp-zalo-mcp] đồng bộ từ điện thoại:", e?.message ?? e);
+      Object.assign(s, { state: "failed", step: null, finishedAt: Date.now(), message: call.end ?? why(e) });
     });
     return s;
+  }
+
+  // Thôi chờ khi điện thoại chưa đồng ý. Báo như thể điện thoại huỷ, để zca-js tự dọn lượt đó ở cả hai phía.
+  cancelSync() {
+    const s = this.sync;
+    if (s?.state !== "running" || !["asking", "confirm"].includes(s.step)) return s;
+    this.#stopCall("Đã thôi chờ điện thoại.");
+    return s;
+  }
+  #stopCall(message) {
+    const { listener, syncId } = this.#call;
+    this.#call.end = message;
+    if (syncId) listener.emit("sync_event", { act: "transfer_status", data: { syncId, status: 7 } });
   }
 
   async #use(api) {
@@ -213,6 +257,7 @@ export class Session {
       if (this.#api !== api) return;
       this.#api = null;
       this.#core.clearApi();
+      if (this.sync?.state === "running" && this.sync.step !== "saving" && this.#call.listener === api.listener) this.#stopCall("Mất kết nối Zalo giữa chừng, lấy lại một lần nữa.");
       this.state = DISPLACED.has(code) ? "displaced" : "disconnected";
       this.message = DISPLACED.has(code) ? "Tài khoản này vừa mở Zalo trên trình duyệt nên cổng bị ngắt. Đóng tab đó rồi khởi động lại cổng." : "Mất kết nối Zalo, đang nối lại.";
       if (this.state === "disconnected") this.#retryLater(15_000);
@@ -222,7 +267,7 @@ export class Session {
       api.listener.once("cipher_key", () => { clearTimeout(t); ok(); });
     });
     this.#ready.catch(() => {});
-    refill(api.listener);
+    refill(api.listener, this.#core.archive, () => this.#api === api);
     api.listener.start({ retryOnClose: true });
     const p = (await api.fetchAccountInfo().catch(() => null))?.profile;
     Object.assign(this, { state: "connected", message: null, account: { userId: api.getOwnId(), displayName: p?.displayName ?? null } });

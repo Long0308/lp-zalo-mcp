@@ -5,10 +5,10 @@ const tool = (name, description, properties = {}, hints = {}, required = Object.
 
 export const CONSENT_TOOLS = [
   tool("allow_sending", "Xin người dùng cho gửi tin, tệp, @nhắc tên, nhắc hẹn, ghi chú, bình chọn và đặt lịch trong một nhóm hoặc chat riêng. Người dùng tự bấm đồng ý. Chỉ gọi khi người dùng muốn gửi vào đó", { threadId }),
-  tool("stop_sending", "Bỏ quyền gửi vào một nhóm hoặc chat riêng. Người dùng được hỏi lại, đồng ý thì có hiệu lực ngay", { threadId }),
-  tool("sync_history", "Xin người dùng cho lấy tin cũ từ điện thoại về máy này, kể cả chat riêng. Người dùng đồng ý ở đây rồi bấm tiếp trên điện thoại. Đang lấy thì gọi lại để xem tiến độ", { days: { type: "integer", minimum: 1, maximum: 3650, description: "Số ngày gần đây, mặc định 30" }, again: { type: "boolean", description: "Lấy thêm lượt nữa dù vừa xong" } }, {}, []),
+  tool("stop_sending", "Bỏ quyền gửi vào một nhóm hoặc chat riêng, vẫn đọc được. Người dùng được hỏi lại, đồng ý thì có hiệu lực ngay", { threadId }),
+  tool("sync_history", "Lấy tin cũ từ điện thoại về máy này, gồm mọi nhóm và chat riêng. Chỉ gọi khi người dùng muốn. Họ đồng ý một lần, trên điện thoại. Gọi lại để xem tiến độ", { days: { type: "integer", minimum: 1, maximum: 3650, description: "Số ngày gần đây, mặc định 30" }, again: { type: "boolean", description: "Lấy lượt nữa dù lượt trước vừa xong hoặc vừa hỏng, chỉ khi người dùng bảo" } }, {}, []),
   tool("sign_out", "Xin người dùng cho đăng xuất tài khoản Zalo khỏi máy này. Người dùng tự bấm đồng ý", { purge: { type: "boolean", description: "Xoá sạch cả tin đã lưu trên máy. Chỉ đặt khi người dùng nói muốn xoá dữ liệu" } }, { destructiveHint: true }, []),
-  tool("open_manager", "Mở trang quản lý trên máy người dùng: quét QR đăng nhập, đăng xuất, quyền gửi, ứng dụng đã nối, lịch nhắc"),
+  tool("open_manager", "Mở trang quản lý trên máy người dùng: quét QR đăng nhập, đăng xuất, xem và bỏ quyền đọc, quyền gửi, ứng dụng đã nối, lịch nhắc"),
 ];
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -17,9 +17,11 @@ const clean = (s, n = 60) => cut(String(s ?? "").replace(/[\s\p{Cc}\p{Cf}"“”
 
 const same = (a, b) => clean(a, 200).normalize("NFKC").toLowerCase() === clean(b, 200).normalize("NFKC").toLowerCase();
 const tail = (id) => `mã …${String(id).slice(-4)}`;
+const label = (p, id) => (p.own ? "My Documents của bạn" : p.members ? `nhóm “${clean(p.name)}” (${p.members} người, ${tail(id)})` : p.name ? `chat riêng với “${clean(p.name)}” (${tail(id)})` : `một hội thoại cũ không còn xem được tên (${tail(id)})`);
 
 // Ai cũng đặt được tên giống nhau: nói rõ có chỗ trùng tên không, và người kia có phải bạn bè không.
 async function warnings(id, place, host) {
+  if (place.own || !place.name) return "";
   const q = `?limit=200&q=${encodeURIComponent(String(place.name).slice(0, 200))}`;
   const [g, f] = await Promise.all(["groups", "friends"].map((x) => host.get(`/v1/${x}${q}`).catch(() => null)));
   if (!g || !f) return " Chưa kiểm được có chỗ nào trùng tên không.";
@@ -27,8 +29,36 @@ async function warnings(id, place, host) {
   return (twins ? ` Chú ý: còn ${twins} nhóm hoặc người khác trùng tên này.` : "") + (place.members || f.items.some((x) => x.userId === id) ? "" : " Người này không thấy trong danh sách bạn bè.");
 }
 
-// host = { get(đường dẫn), where(threadId) } để hỏi trước khi xoá; bản cài trên máy có thêm { keyId, overview(), setThreads(keyId, ids), sync(days), signOut(purge), openPage(), askPage(câu hỏi) }.
+// host = { get(đường dẫn), where(threadId) } để hỏi trước khi xoá; bản cài trên máy có thêm { keyId, overview(), setThreads(keyId, ids), allowRead(keyId, threadId), sync(days), signOut(purge), openPage(), askPage(câu hỏi) }.
 // ask(câu hỏi) → "accept" | "decline" | "cancel" | "unsupported" (không có chỗ nào để hỏi) | "failed" (có, nhưng không hiện được)
+const refused = (a) => ({ allowed: false, message: a === "decline" ? "Người dùng không đồng ý. Đừng hỏi lại trừ khi họ yêu cầu." : "Người dùng chưa trả lời. Hỏi họ trước khi thử lại." });
+
+// Xin đọc một nơi: hỏi đúng một lần, đồng ý rồi thì nhớ. Agent hay gọi nhiều hàm một lúc: cùng một nơi thì chung một câu hỏi, khác nơi thì hỏi lần lượt.
+export function readGate(host) {
+  const asking = new Map();
+  let last = Promise.resolve();
+  const one = async (id, ask) => {
+    const k = (await host.overview()).keys.find((x) => x.id === host.keyId);
+    if (k?.readThreads?.includes(id)) return "accept"; // ứng dụng khác vừa xin xong
+    const place = await host.where(id).catch(async (e) => {
+      if ((await host.get("/v1/threads?limit=200")).items.some((t) => t.threadId === id)) return {}; // nhóm đã rời: còn tin cũ, hết tên
+      throw e;
+    });
+    const a = await ask(`Cho agent đọc ${label(place, id)}? Gồm tin, ảnh, tệp${place.members ? ", thành viên và thông tin nhóm" : ""}. Nội dung đọc được sẽ tới hãng AI của ứng dụng bạn đang dùng. Nơi này chỉ hỏi một lần; bỏ quyền lúc nào cũng được trên trang quản lý.${await warnings(id, place, host)}`);
+    if (a === "accept") await host.allowRead(host.keyId, id);
+    return a;
+  };
+  return async (name, args, ask) => {
+    const id = String(args.threadId ?? args.groupId ?? (name === "list_documents" ? (await host.get("/v1/account")).documentsThreadId : ""));
+    if (!asking.has(id)) {
+      const p = last.then(() => one(id, ask)).finally(() => asking.delete(id));
+      asking.set(id, p); last = p.catch(() => {});
+    }
+    const a = await asking.get(id);
+    if (a !== "accept") throw fail("read_not_allowed", refused(a).message);
+  };
+}
+
 export async function runConsent(name, args, host, ask) {
   if (name === "open_manager") { await host.openPage(); return { message: "Đã mở trang quản lý trong trình duyệt của người dùng." }; }
   const me = async () => {
@@ -36,13 +66,12 @@ export async function runConsent(name, args, host, ask) {
     if (!k || k.levels.includes("owner")) throw fail("not_managed", "Khoá của agent này không quản lý được ở đây.");
     return { o, k, to: k.writeThreads ?? [], free: !k.writeThreads && k.levels.some((l) => ["send", "admin", "danger"].includes(l)) };
   };
-  const refused = (a) => ({ allowed: false, message: a === "decline" ? "Người dùng không đồng ý. Đừng hỏi lại trừ khi họ yêu cầu." : "Người dùng chưa trả lời. Hỏi họ trước khi thử lại." });
 
   if (name === "sign_out") {
     const { o } = await me();
     if (o.session.state !== "connected") return { message: "Không có tài khoản nào đang đăng nhập." };
     const purge = args.purge === true, n = o.session.history?.messages;
-    const a = await ask(purge ? `Đăng xuất Zalo của ${clean(o.session.account?.displayName)} và XOÁ SẠCH dữ liệu trên máy này? Mất${n ? ` ${n} tin` : " mọi tin"} đã lưu, lịch nhắc, quyền gửi, nhật ký. Không lấy lại được. Tin trên điện thoại vẫn còn.`
+    const a = await ask(purge ? `Đăng xuất Zalo của ${clean(o.session.account?.displayName)} và XOÁ SẠCH dữ liệu trên máy này? Mất${n ? ` ${n} tin` : " mọi tin"} đã lưu, lịch nhắc, quyền đọc và gửi, nhật ký. Không lấy lại được. Tin trên điện thoại vẫn còn.`
       : `Đăng xuất Zalo của ${clean(o.session.account?.displayName)} khỏi máy này? Mọi lịch nhắc bị xoá.${n ? " Tin đã lưu vẫn nằm trên máy, mã hoá, đăng nhập lại mới xem được." : ""} Muốn dùng lại phải quét QR.`);
     if (a !== "accept") return refused(a);
     const r = await host.signOut(purge);
@@ -52,33 +81,33 @@ export async function runConsent(name, args, host, ask) {
   if (name === "sync_history") {
     const { o } = await me(), s = o.session.sync, days = args.days ?? 30;
     if (!Number.isInteger(days) || days < 1 || days > 3650) throw fail("invalid_argument", "days phải là số ngày, từ 1 đến 3650.");
-    if (s?.state === "running" || (s?.state === "done" && !args.again && Date.now() - s.finishedAt < 10 * 60_000)) return s;
+    // Zalo tự hỏi trên điện thoại, không đồng ý thì không có tin nào sang. Hỏi thêm ở đây là hỏi hai lần cùng một việc.
+    // Vừa từ chối hay vừa xong thì không tự hỏi lại điện thoại.
+    if (s?.state === "running" || (s?.finishedAt && !args.again && Date.now() - s.finishedAt < 10 * 60_000)) return s;
     if (o.session.state !== "connected") throw fail("not_paired", "Chưa đăng nhập Zalo.");
     if (!o.session.history?.on) throw fail("history_off", "Người dùng đang tắt lưu tin trên máy này. Bật lại ở trang quản lý rồi mới lấy tin cũ được.");
-    const a = await ask(`Lấy tin ${days} ngày gần đây từ điện thoại của ${clean(o.session.account?.displayName)} về máy này? Gồm mọi nhóm và chat riêng. Tin được mã hoá khi lưu, agent đọc và tìm được. Đồng ý rồi mở Zalo trên điện thoại và bấm đồng bộ khi được hỏi.`);
-    if (a !== "accept") return refused(a);
-    return { ...(await host.sync(days)), next: "Bảo người dùng mở Zalo trên điện thoại và bấm đồng ý đồng bộ, rồi gọi lại sync_history để xem tiến độ." };
+    return { ...(await host.sync(days)), next: `Bảo người dùng ngay bây giờ: mở Zalo trên điện thoại, bấm đồng ý đồng bộ trong 10 phút, giữ Zalo mở tới khi xong. Lượt này lấy ${days} ngày, gồm mọi nhóm và chat riêng; tin lưu mã hoá trên máy này. Kết thúc câu trả lời ở đây; họ báo đã bấm thì gọi lại sync_history để xem tiến độ.` };
   }
 
   const id = args.threadId;
   if (typeof id !== "string" || !/^\d{5,25}$/.test(id)) throw fail("invalid_argument", "threadId phải là ID nhóm hoặc người.");
-  const { o, to, free } = await me();
+  const { o, k, to, free } = await me();
   if (free) return { message: "Quyền của khoá này cấp bằng dòng lệnh, không đổi ở đây." };
   if (name === "stop_sending" && !to.includes(id)) return { allowed: false, message: "Chỗ này vốn chưa được gửi." };
   if (name === "allow_sending" && to.includes(id)) return { allowed: true, message: "Chỗ này đã được gửi từ trước." };
   const place = await host.where(id);
-  const label = place.members ? `nhóm “${clean(place.name)}” (${place.members} người, ${tail(id)})` : `chat riêng với “${clean(place.name)}” (${tail(id)})`;
+  const where = label(place, id);
   if (name === "stop_sending") {
-    const a = await ask(`Bỏ quyền gửi vào ${label}? Lịch nhắc ở đó cũng ngừng gửi.`);
+    const a = await ask(`Bỏ quyền gửi vào ${where}? Lịch nhắc ở đó cũng ngừng gửi. Agent vẫn đọc được nơi này.`);
     if (a !== "accept") return { allowed: true, message: refused(a).message };
     await host.setThreads(host.keyId, (await me()).to.filter((x) => x !== id));
-    return { allowed: false, message: "Đã bỏ quyền gửi. Lịch nhắc ở đó cũng ngừng gửi." };
+    return { allowed: false, message: "Đã bỏ quyền gửi, vẫn đọc được. Lịch nhắc ở đó cũng ngừng gửi." };
   }
-  const a = await ask(`Cho agent gửi vào ${label}? Gồm tin, tệp, @nhắc tên, nhắc hẹn, ghi chú, bình chọn và đặt lịch. Tin đi ra dưới tên ${clean(o.session.account?.displayName) || "tài khoản Zalo của bạn"}. Bỏ quyền lúc nào cũng được.${await warnings(id, place, host)}`);
+  const a = await ask(`Cho agent ${k.readThreads && !k.readThreads.includes(id) ? "đọc và gửi vào" : "gửi vào"} ${where}? Gửi gồm tin, tệp, @nhắc tên, nhắc hẹn, ghi chú, bình chọn và đặt lịch. Tin đi ra dưới tên ${clean(o.session.account?.displayName) || "tài khoản Zalo của bạn"}. Bỏ quyền lúc nào cũng được.${await warnings(id, place, host)}`);
   if (a !== "accept") return refused(a);
   const now = await me(); // người dùng có thể vừa đổi trên trang quản lý trong lúc chờ
   await host.setThreads(host.keyId, [...new Set([...now.to, id])]);
-  return { allowed: true, message: `Đã được gửi vào ${label}.` };
+  return { allowed: true, message: `Đã được gửi vào ${where}.` };
 }
 
 // ── Thao tác xoá, thu hồi, quản lý: hỏi lại từng lần ─────────────────────

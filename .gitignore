@@ -1,2 +1,15 @@
 node_modules/
 *.tgz
+# Mã đăng nhập, phiên, khoá, tin: không bao giờ lên git
+qr*.png
+qr*.jpg
+session.json
+session.enc
+vault.json
+owner.key
+*.key
+keys.json
+history-*.db*
+sent.jsonl
+audit.jsonl*
+.env

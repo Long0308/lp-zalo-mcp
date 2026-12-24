@@ -79,11 +79,12 @@ export class Vault {
     return Buffer.concat([iv, c.getAuthTag(), body]);
   }
 
-  open(sealed, what) {
+  open(sealed, what) { return this.openBytes(sealed, what).toString("utf8"); }
+  openBytes(sealed, what) {
     this.unlock();
     const b = Buffer.from(sealed.buffer, sealed.byteOffset, sealed.byteLength);
     const d = createDecipheriv("aes-256-gcm", this.#enc, b.subarray(0, 12), { authTagLength: 16 }).setAAD(Buffer.from(what)).setAuthTag(b.subarray(12, 28));
-    return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8");
+    return Buffer.concat([d.update(b.subarray(28)), d.final()]);
   }
 
   // Tên thay thế để tra trong cơ sở dữ liệu mà không lộ mã hội thoại, mã tin.

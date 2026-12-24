@@ -182,6 +182,10 @@ export class Store {
     this.#disk?.drop(threadId);
   }
 
+  image(threadId, msgId) { return this.#disk?.image(threadId, msgId) ?? null; }
+  keepImage(threadId, row, got) { if (this.#disk?.wantsImage(threadId, row)) this.#disk.putImage(threadId, row.msgId, got); }
+  gaps({ type, from = 0, to = Infinity }) { return (this.#disk?.gaps() ?? []).filter((g) => (type === undefined || g.threadType === (type === 1 ? "group" : "user")) && g.to > from && g.from < to); }
+
   typeOf(threadId) { return this.#threads.get(threadId)?.type ?? this.#disk?.typeOf(threadId); }
 
   threads(limit, allowed) {
