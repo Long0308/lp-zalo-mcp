@@ -15,8 +15,8 @@
 
 <rect x="536" y="60" width="178" height="100" rx="8" fill="#FFFFFF" stroke="#5B9BF5" stroke-width="1.5"/>
 <text x="625.0" y="96" class="t">Trang quản lý</text>
-<text x="625.0" y="116" class="s">mã QR · quyền gửi</text>
-<text x="625.0" y="135" class="s">ứng dụng · lịch nhắc</text>
+<text x="625.0" y="116" class="s">mã QR · tin đã lưu</text>
+<text x="625.0" y="135" class="s">quyền gửi · ứng dụng · lịch</text>
 
 <rect x="36" y="212" width="300" height="58" rx="8" fill="#FFFFFF" stroke="#5B9BF5" stroke-width="1.5"/>
 <text x="186.0" y="236.5" class="t">lp-zalo-mcp mcp</text>
@@ -52,8 +52,8 @@
 
 <rect x="52" y="506" width="646" height="78" rx="8" fill="#FFFFFF" stroke="#9D9BF5" stroke-width="1.5"/>
 <text x="375.0" y="531" class="t">Lưu trên máy, trong ~/.lp-zalo-mcp</text>
-<text x="375.0" y="551" class="s">phiên Zalo · khoá · lịch nhắc · sổ kiểm</text>
-<text x="375.0" y="570" class="s">nội dung tin nhận được chỉ nằm trong bộ nhớ</text>
+<text x="375.0" y="551" class="s">phiên Zalo · tin nhắn · khoá truy cập · lịch nhắc · sổ kiểm</text>
+<text x="375.0" y="570" class="s">phiên và tin nhắn mã hoá AES-256, khoá do hệ điều hành giữ</text>
 
 <path d="M186 162L186 208" stroke="#0B4FD9" stroke-width="1.8" fill="none" marker-end="url(#a)"/>
 <text x="196" y="190" class="l" text-anchor="start">MCP (stdio)</text>
@@ -73,6 +73,7 @@
 
 <path d="M788 110L718 110" stroke="#0B4FD9" stroke-width="1.8" fill="none" marker-end="url(#a)" stroke-dasharray="5 4"/>
 <text x="753" y="100" class="l" text-anchor="middle">quét QR</text>
+<text x="753" y="130" class="l" text-anchor="middle">tin cũ</text>
 
 <rect x="790" y="392" width="154" height="76" rx="8" fill="#FFFFFF" stroke="#5C6795" stroke-width="1.5"/>
 <text x="867.0" y="425.5" class="t">Máy chủ Zalo</text>

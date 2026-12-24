@@ -8,6 +8,7 @@ import path from "node:path";
 
 import { Agents, CLI } from "./agents.js";
 import { Keys } from "./keys.js";
+import { hasSession, SESSION_FILES, wipe } from "./vault.js";
 
 const ID = "lp-zalo-mcp";
 const READ_DAYS = 365;
@@ -73,10 +74,11 @@ function launch(file, home) {
 
 // ── Nói chuyện với cổng đang chạy ────────────────────────────────────────
 const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").trim() : null);
-async function ask(home, port, method, p, ms = 5000) {
+async function ask(home, port, method, p, ms = 5000, body) {
   try {
-    const r = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { authorization: `Bearer ${read(path.join(home, "owner.key"))}` }, signal: AbortSignal.timeout(ms) });
-    return r.ok ? await r.json() : { error: r.status };
+    const r = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { authorization: `Bearer ${read(path.join(home, "owner.key"))}` }, signal: AbortSignal.timeout(ms), body: body && JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? j : { error: r.status, why: j.error?.message };
   } catch { return null; } // không nghe
 }
 const session = (home, port) => ask(home, port, "GET", "/v1/session");
@@ -123,7 +125,7 @@ export async function setup({ home, port: wanted, name: wantedName, clients = tr
   for (let i = 0; i < 60 && (!s || s.error); i++) { await sleep(500); s = await session(home, port); }
   if (!s || s.error) throw new Error(`Cổng không chạy lên được. Xem ${path.join(home, "gateway.log")}`);
   // Có phiên cũ thì đợi nó nối lại, đừng bắt quét QR oan.
-  if (fs.existsSync(path.join(home, "session.json"))) for (let i = 0; i < 30 && s.state === "unpaired"; i++) { await sleep(500); s = await session(home, port); }
+  if (hasSession(home)) for (let i = 0; i < 30 && s.state === "unpaired"; i++) { await sleep(500); s = await session(home, port); }
 
   console.log(atLogin ? `Cổng chạy ở http://127.0.0.1:${port}, tự bật cùng máy.`
     : `Cổng chạy ở http://127.0.0.1:${port}. Máy này không có systemd cho người dùng nên cổng không tự bật: khởi động lại máy thì chạy lại lp-zalo-mcp setup.`);
@@ -133,6 +135,7 @@ export async function setup({ home, port: wanted, name: wantedName, clients = tr
       console.log(`${label}: có trên máy này, chưa nối. Ai nhắn được cho ${label} thì hỏi được tin Zalo của bạn; vẫn muốn nối thì bấm Nối ở trang quản lý`);
     } else console.log(`${label}: ${(await agents.connect(id)).message}`);
   }
+  if (s.history?.on) console.log(`Tin nhắn được lưu trên máy này, mã hoá AES-256, giữ ${s.history.days} ngày. Tắt và xoá: lp-zalo-mcp history off`);
   if (s.state === "connected") return console.log(`Tài khoản: ${s.account?.displayName}. Trang quản lý: lp-zalo-mcp open`);
   if (!browser) return console.log("Còn bước ghép tài khoản: lp-zalo-mcp login");
   return tellManager(home, `Đã mở trang quản lý http://127.0.0.1:${port}/pair. Bấm "Lấy mã QR" rồi quét bằng Zalo trên điện thoại.`);
@@ -143,7 +146,7 @@ const STATE = { connected: "đã nối", none: "chưa nối", name_taken: "tên 
 export async function status({ home }) {
   const { port = 4930 } = loadConfig(home);
   const s = await session(home, port);
-  console.log(JSON.stringify({ running: !!s && !s.error, url: `http://127.0.0.1:${port}`, state: s?.state ?? null, account: s?.account?.displayName ?? null, message: s?.message ?? null, autostart: fs.existsSync(autostart({ home }).file),
+  console.log(JSON.stringify({ running: !!s && !s.error, url: `http://127.0.0.1:${port}`, state: s?.state ?? null, account: s?.account?.displayName ?? null, message: s?.message ?? null, history: s?.history ?? null, autostart: fs.existsSync(autostart({ home }).file),
     apps: Object.fromEntries(new Agents({ home, name: loadConfig(home).name }).list().map((a) => [a.label, `${STATE[a.state]}${a.names.length ? ` (${a.names.join(", ")})` : ""}`])) }, null, 2));
 }
 
@@ -165,22 +168,63 @@ export async function open({ home }) {
   const { port = 4930 } = loadConfig(home);
   const s = await session(home, port);
   if (!s || s.error) throw new Error("Cổng chưa chạy. Chạy: lp-zalo-mcp setup");
-  await tellManager(home, "Đã mở trang quản lý trong trình duyệt: ghép, đăng xuất, quyền gửi, ứng dụng đã nối, lịch nhắc.");
+  await tellManager(home, "Đã mở trang quản lý trong trình duyệt: ghép, đăng xuất, tin đã lưu, quyền gửi, ứng dụng đã nối, lịch nhắc.");
 }
 
-export async function logout({ home }) {
+export async function logout({ home, purge = false }) {
   const { port = 4930 } = loadConfig(home);
-  const file = path.join(home, "session.json");
-  const r = await ask(home, port, "DELETE", "/v1/session", 30_000);
+  const r = await ask(home, port, "DELETE", `/v1/session${purge ? "?purge=true" : ""}`, 30_000);
   if (r?.error) throw new Error(`Cổng từ chối lệnh đăng xuất (HTTP ${r.error}).`);
-  if (r) return console.log(r.note ?? "Đã đăng xuất khỏi Zalo và xoá phiên trên máy này. Ghép lại: lp-zalo-mcp login");
-  if (!fs.existsSync(file)) return console.log("Không có tài khoản nào đang ghép.");
-  fs.rmSync(file);
-  return console.log("Cổng không chạy nên chỉ xoá được phiên trên máy này. Mở Zalo trên điện thoại, phần thiết bị đăng nhập, đăng xuất phiên web.");
+  if (r) {
+    if (r.note) console.log(r.note);
+    return console.log(purge ? "Đã xoá sạch dữ liệu Zalo trên máy này: phiên, tin đã lưu, lịch nhắc, quyền gửi, nhật ký, khoá mã hoá." : r.note ? "Tin đã lưu vẫn còn, mã hoá." : "Đã đăng xuất khỏi Zalo và xoá phiên trên máy này. Tin đã lưu vẫn còn, mã hoá; xoá luôn: lp-zalo-mcp logout --purge. Ghép lại: lp-zalo-mcp login");
+  }
+  const had = hasSession(home);
+  for (const f of SESSION_FILES) fs.rmSync(path.join(home, f), { force: true });
+  if (purge) {
+    wipe(home);
+    new Keys(home).clearThreads();
+  }
+  if (!had) return console.log(purge ? "Không có tài khoản nào đang ghép. Đã xoá sạch dữ liệu còn lại trên máy này." : "Không có tài khoản nào đang ghép.");
+  return console.log(`Cổng không chạy nên chỉ xoá được ${purge ? "dữ liệu" : "phiên"} trên máy này. Mở Zalo trên điện thoại, phần thiết bị đăng nhập, đăng xuất phiên web.`);
 }
 
-export async function uninstall({ home, signOut = false }) {
-  if (signOut) await logout({ home });
+const number = (days, max = 3650) => {
+  if (days === undefined) return undefined;
+  if (!/^[1-9]\d{0,3}$/.test(days) || Number(days) > max) throw new Error(`--days phải là số ngày, từ 1 đến ${max}.`);
+  return Number(days);
+};
+async function owner(home, ...a) {
+  const { port = 4930 } = loadConfig(home), r = await ask(home, port, ...a);
+  if (!r) throw new Error("Cổng chưa chạy. Chạy: lp-zalo-mcp setup");
+  if (r.error) throw new Error(r.why ?? `Cổng trả lỗi HTTP ${r.error}.`);
+  return r;
+}
+
+export async function sync({ home, days }) {
+  let s = await owner(home, "POST", "/v1/session/sync", 5000, { days: number(days) ?? 30 }), shown = "";
+  console.log("Mở Zalo trên điện thoại và bấm đồng ý đồng bộ.");
+  while (s.state === "running") {
+    const now = s.step === "saving" ? "Đang lưu…" : s.step === "receiving" ? `Đang nhận: ${s.doneConversations}/${s.conversations} hội thoại, ${s.messages} tin` : "";
+    if (now && now !== shown) console.log(shown = now);
+    await sleep(1000);
+    s = (await owner(home, "GET", "/v1/session")).sync ?? { state: "failed", message: "Tài khoản vừa đăng xuất." };
+  }
+  if (s.state !== "done") throw new Error(s.message);
+  console.log(s.message);
+}
+
+const KEPT = { dpapi: "Windows (DPAPI)", keychain: "Keychain của macOS", file: "tệp vault.json, chỉ người dùng này đọc được" };
+export async function history({ home, to, days }) {
+  if (to !== undefined && !["on", "off"].includes(to)) throw new Error("Dùng: lp-zalo-mcp history [on|off] [--days n]");
+  const n = number(days), h = to || n ? await owner(home, "PUT", "/v1/history", 30_000, { ...(to && { on: to === "on" }), ...(n && { days: n }) }) : await owner(home, "GET", "/v1/history");
+  if (!h.on) return console.log(to ? "Đã tắt lưu và xoá mọi tin đã lưu trên máy này." : "Đang tắt lưu tin. Bật: lp-zalo-mcp history on");
+  if (h.error) return console.log(h.error);
+  return console.log(`Đang lưu${h.messages === null ? "" : ` ${h.messages} tin`}, giữ ${h.days} ngày, mã hoá AES-256. Khoá mã hoá do ${KEPT[h.protectedBy] ?? "máy này"} giữ.`);
+}
+
+export async function uninstall({ home, signOut = false, purge = false }) {
+  if (signOut || purge) await logout({ home, purge });
   const { port = 4930 } = loadConfig(home);
   const { file } = autostart({ home });
   if (process.platform === "linux") run("systemctl", ["--user", "disable", ID]);
@@ -190,7 +234,7 @@ export async function uninstall({ home, signOut = false }) {
   console.log(stopped ? "Đã dừng cổng và bỏ tự chạy." : "Đã bỏ tự chạy. Cổng không trả lời nên có thể đã dừng từ trước.");
   const agents = new Agents({ home }); // gỡ mọi mục trỏ vào gói này, bất kể tên; mục của máy chủ khác giữ nguyên
   for (const { id, label, state } of agents.list()) if (state === "connected") console.log(`${label}: ${(await agents.disconnect(id)).message}`);
-  console.log(fs.existsSync(path.join(home, "session.json"))
-    ? `Phiên Zalo vẫn còn ở ${home}, cài lại thì không phải quét QR. Muốn bỏ luôn: lp-zalo-mcp logout`
-    : `Đã đăng xuất. Khoá và sổ kiểm còn ở ${home}, xoá thư mục đó nếu không dùng nữa.`);
+  console.log(hasSession(home)
+    ? `Phiên Zalo và tin đã lưu vẫn còn ở ${home}, mã hoá; cài lại thì không phải quét QR. Muốn bỏ luôn: lp-zalo-mcp logout --purge`
+    : `Đã đăng xuất. Khoá truy cập${purge ? "" : ", tin đã lưu và sổ kiểm"} còn ở ${home}, xoá thư mục đó nếu không dùng nữa.`);
 }

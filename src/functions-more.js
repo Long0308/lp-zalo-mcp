@@ -136,12 +136,14 @@ export const MORE = [
       return { items, next: more ? { beforeMsgId: String(r.lastMsgId), older: r.isOld === 1 } : null, ...(hiddenBy.length ? { hiddenBy, note: HIDDEN_NOTE } : {}) };
     } },
   { name: "hide_message", level: "admin", method: "DELETE", path: "/v1/threads/{threadId}/messages/{msgId}/copy", summary: "Xoá một tin chỉ ở phía mình, người khác vẫn thấy", params: { threadId, msgId },
-    run: (ctx, a) => removeMessage(ctx, keyOf(ctx, a), a.threadId, true) },
+    run: async (ctx, a) => { const r = await removeMessage(ctx, keyOf(ctx, a), a.threadId, true); ctx.store.hide(a.threadId, a.msgId); return r; } },
   { name: "delete_member_message", level: "danger", method: "DELETE", path: "/v1/groups/{groupId}/messages/{msgId}", summary: "Xoá tin của thành viên cho cả nhóm (cần là trưởng/phó nhóm). Tin của mình thì dùng recall_message", params: { groupId, msgId },
-    run: (ctx, a) => {
+    run: async (ctx, a) => {
       const m = keyOf(ctx, { threadId: a.groupId, msgId: a.msgId });
       if (m.isSelf) throw conflict("use_recall", "Tin của chính tài khoản này thì dùng recall_message.");
-      return removeMessage(ctx, m, a.groupId, false);
+      const r = await removeMessage(ctx, m, a.groupId, false);
+      ctx.store.recalled(a.groupId, a.msgId);
+      return r;
     } },
   { name: "send_video", level: "send", method: "POST", path: "/v1/threads/{threadId}/videos", summary: "Gửi video mp4 phát được trong khung chat",
     params: { ...threadParams, video: { ...file, description: "Tệp mp4" }, thumbnail: image, caption: str("Chú thích", { maxLength: 2000 }),
@@ -165,7 +167,7 @@ export const MORE = [
     run: async (ctx, a) => ok(await ctx.api.sendTypingEvent(a.threadId, kindOf(a.threadType))) },
   { name: "mark_read", level: "send", method: "PUT", path: "/v1/threads/{threadId}/read", summary: "Báo đã xem các tin gần đây cổng đã nhận", params: { threadId },
     run: async (ctx, a) => {
-      const rows = ctx.store.unseen(a.threadId, 50);
+      const rows = await ctx.store.unseen(a.threadId, 50);
       if (!rows.length) throw notFound("no_messages", "Cổng chưa nhận tin nào của người khác trong hội thoại này.");
       await ctx.api.sendSeenEvent(rows, ctx.store.typeOf(a.threadId));
       return { done: rows.map((m) => String(m.msgId)) };
@@ -387,9 +389,11 @@ export const MORE = [
   { name: "delete_conversation", level: "danger", method: "DELETE", path: "/v1/threads/{threadId}", summary: "Xoá toàn bộ tin của một hội thoại ở phía mình", params: { ...threadParams, expectedName }, required: ["expectedName"],
     run: async (ctx, a) => {
       if (isGroup(a)) await sameGroup(ctx, { groupId: a.threadId, expectedName: a.expectedName }); else await samePerson(ctx, a, a.threadId);
-      const m = ctx.store.last(a.threadId);
+      const m = await ctx.store.last(a.threadId);
       if (!m) throw notFound("message_not_seen", "Zalo cần mã của tin cuối, mà cổng chưa thấy tin nào trong hội thoại này. Với nhóm, gọi list_group_history trước.");
-      return ok(await ctx.api.deleteChat({ ownerId: String(m.uidFrom), cliMsgId: String(m.cliMsgId), globalMsgId: String(m.msgId) }, a.threadId, kindOf(a.threadType)));
+      const r = await ctx.api.deleteChat({ ownerId: String(m.uidFrom), cliMsgId: String(m.cliMsgId), globalMsgId: String(m.msgId) }, a.threadId, kindOf(a.threadType));
+      ctx.store.drop(a.threadId); // tin đã lưu trên máy cũng đi theo
+      return ok(r);
     } },
   { name: "remove_friend", level: "danger", method: "DELETE", path: "/v1/friends/{userId}", summary: "Huỷ kết bạn", params: { userId, expectedName }, required: ["expectedName"],
     run: async (ctx, a) => { await samePerson(ctx, a, a.userId); return ok(await ctx.api.removeFriend(a.userId)); } },

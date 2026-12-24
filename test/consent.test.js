@@ -18,7 +18,7 @@ import { createServer } from "../src/server.js";
 
 const G = "2000000001", home = fs.mkdtempSync(path.join(os.tmpdir(), "lpz-consent-"));
 const recalled = [], asked = [];
-let listener, server, core, owner, keys, agent, client, say = "accept", signedOut = 0;
+let listener, server, core, owner, keys, agent, client, say = "accept", signedOut = 0, purged = 0, sync = null;
 
 const text = async (name, args = {}, c = client) => { const r = await c.callTool({ name, arguments: args }); return { bad: !!r.isError, text: r.content[0].text }; };
 const names = async () => (await client.listTools()).tools.map((t) => t.name);
@@ -43,7 +43,7 @@ before(async () => {
   keys = new Keys(home); core.startSchedules(keys);
   owner = keys.add({ name: "chủ", levels: ["owner", "read"] }); agent = keys.add({ name: "agent", levels: ["read"] });
   fs.writeFileSync(path.join(home, "owner.key"), owner.secret); fs.writeFileSync(path.join(home, "read.key"), agent.secret);
-  server = createServer({ core, keys, agents: { list: () => [] }, session: { status: () => ({ state: "connected", account: { displayName: "An" } }), logout: async () => { signedOut++; return { done: true }; } } });
+  server = createServer({ core, keys, agents: { list: () => [] }, session: { status: () => ({ state: "connected", account: { displayName: "An" }, history: { on: true, messages: 1234 }, sync }), startSync: ({ days }) => (sync = { state: "running", days }), logout: async ({ purge }) => { signedOut++; if (purge) purged++; return { done: true }; } } });
   await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
   fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ port: server.address().port }));
   listener.emit("message", { type: 1, threadId: G, isSelf: true, data: { msgId: "5000000001", cliMsgId: "51", uidFrom: "0", idTo: G, dName: "An", ts: String(Date.now()), msgType: "webchat", content: "Họp lúc 9 giờ" } });
@@ -161,8 +161,43 @@ test("bỏ quyền và đăng xuất cũng hỏi lại", async () => {
   assert.deepEqual([keys.get(agent.id).writeThreads, signedOut], [[], 1]);
 });
 
+test("lấy tin từ điện thoại: hỏi trước, đang chạy hay vừa xong thì trả tiến độ chứ không hỏi lại", async () => {
+  say = "decline"; await text("sync_history", {}); assert.equal(sync, null);
+  assert.match(asked.at(-1), /tin 30 ngày.*của An.*chat riêng/s);
+  say = "accept"; assert.equal(JSON.parse((await text("sync_history", { days: 90 })).text).days, 90);
+  const n = asked.length;
+  assert.equal(JSON.parse((await text("sync_history")).text).state, "running");
+  sync = { state: "done", added: 5, finishedAt: Date.now() };
+  assert.equal(JSON.parse((await text("sync_history")).text).added, 5);
+  assert.equal(asked.length, n);
+  await text("sync_history", { again: true }); assert.equal(asked.length, n + 1);
+  assert.match((await text("sync_history", { days: 0, again: true })).text, /invalid_argument/);
+});
+
+test("đăng xuất kèm xoá sạch: câu hỏi nói rõ mất gì, từ chối thì không đụng tới gì", async () => {
+  say = "decline"; await text("sign_out", { purge: true }); assert.equal(purged, 0);
+  assert.match(asked.at(-1), /XOÁ SẠCH.*1234 tin.*Không lấy lại được/s);
+  await text("sign_out"); assert.match(asked.at(-1), /Tin đã lưu vẫn nằm trên máy/);
+  say = "accept"; assert.equal(JSON.parse((await text("sign_out", { purge: true })).text).purged, true);
+  assert.equal(purged, 1);
+});
+
+test("việc trong nhóm công cụ: vẫn hỏi từng lần, sai nhóm thì không chạy, sai tham số thì chưa hỏi ai", async () => {
+  say = "accept"; await text("allow_sending", { threadId: G });
+  const list = await names(); assert.ok(list.includes("zalo_send") && list.includes("zalo_read") && !list.includes("recall_message") && !list.includes("zalo_manage"));
+  say = "decline"; const n = recalled.length, m = asked.length;
+  assert.match((await text("zalo_send", { action: "recall_message", args: { threadId: G, msgId: "5000000001", confirm: true } })).text, /not_confirmed/);
+  assert.deepEqual([asked.length, recalled.length], [m + 1, n]);
+  assert.match((await text("zalo_read", { action: "recall_message", args: { threadId: G, msgId: "5000000001" } })).text, /wrong_tool.*zalo_send/s);
+  assert.match((await text("zalo_send", { action: "recall_message", args: { threadId: G } })).text, /invalid_argument.*Khuôn tham số/s);
+  assert.match((await text("zalo_send", { action: "disperse_group", args: {} })).text, /unknown_tool.*allow_sending/s);
+  assert.equal(asked.length, m + 1);
+  const c = await connect({ elicitation: {} }, { LP_ZALO_TOOLS: "all" });
+  try { const all = (await c.listTools()).tools.map((t) => t.name); assert.ok(all.includes("recall_message") && !all.includes("zalo_send")); } finally { await c.close(); }
+});
+
 test("không hỏi được ở đâu cả thì không cấp, không bỏ, không đăng xuất", async () => {
-  const host = { keyId: "k", get: async () => ({ items: [] }), where: async () => ({ name: "A", members: 2 }), overview: async () => ({ session: { state: "connected" }, keys: [{ id: "k", levels: ["read", "send"], writeThreads: ["2000000009"] }] }),
-    setThreads: () => assert.fail("không được đổi quyền"), signOut: () => assert.fail("không được đăng xuất") };
-  for (const a of ["unsupported", "failed", "cancel", "decline"]) for (const [n, threadId] of [["allow_sending", G], ["stop_sending", "2000000009"], ["sign_out"]]) await runConsent(n, { threadId }, host, async () => a);
+  const host = { keyId: "k", get: async () => ({ items: [] }), where: async () => ({ name: "A", members: 2 }), overview: async () => ({ session: { state: "connected", history: { on: true } }, keys: [{ id: "k", levels: ["read", "send"], writeThreads: ["2000000009"] }] }),
+    setThreads: () => assert.fail("không được đổi quyền"), signOut: () => assert.fail("không được đăng xuất"), sync: () => assert.fail("không được đồng bộ") };
+  for (const a of ["unsupported", "failed", "cancel", "decline"]) for (const [n, threadId] of [["allow_sending", G], ["stop_sending", "2000000009"], ["sign_out"], ["sync_history"]]) await runConsent(n, threadId ? { threadId } : {}, host, async () => a);
 });

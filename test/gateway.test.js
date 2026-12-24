@@ -294,15 +294,22 @@ test("OpenAPI phủ đủ hàm", async () => {
 async function mcpFlow(transport, n) {
   const c = new Client({ name: "t", version: "1" });
   await c.connect(transport);
+  try {
   const { tools } = await c.listTools();
-  assert.equal(tools.length, n);
+  assert.deepEqual(tools.map((t) => t.name).sort(), n);
   assert.ok(tools.every((t) => t.annotations.readOnlyHint));
   const r = await c.callTool({ name: "list_messages", arguments: { threadId: G, limit: 1 } });
   assert.equal(JSON.parse(r.content[0].text).items.length, 1);
-  assert.equal((await c.callTool({ name: "send_message", arguments: { threadId: G, text: "x" } })).isError, true);
-  await c.close();
+  const say = async (name, args) => { const x = await c.callTool({ name, arguments: args }); return `${!!x.isError} ${x.content[0].text}`; };
+  assert.match(await say("send_message", { threadId: G, text: "x" }), /^true/);
+  assert.match(await say("zalo_read", { action: "get_group", args: { groupId: G } }), /^false .*Nhóm/);
+  assert.match(await say("zalo_read", { action: "get_group", args: JSON.stringify({ groupId: G }) }), /^false/); // ứng dụng gửi object dưới dạng chữ
+  assert.match(await say("get_group", { groupId: G }), /^false/); // tên cũ vẫn gọi được
+  assert.match(await say("zalo_read", { action: "get_group" }), /^true invalid_argument.*Khuôn tham số của get_group: \{/);
+  assert.match(await say("zalo_read", { action: "send_message", args: { threadId: G, text: "x" } }), /^true unknown_tool/);
+  } finally { await c.close(); }
 }
-const reads = FUNCTIONS.filter((f) => f.level === "read" && !f.needsSchedules).length;
+const reads = ["get_account", "list_friends", "list_group_history", "list_group_members", "list_groups", "list_messages", "list_threads", "search_messages", "zalo_read"];
 
 test("MCP qua HTTP: khoá đọc chỉ thấy và chỉ gọi được hàm đọc", async () => {
   await mcpFlow(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${K.read}` } } }), reads);

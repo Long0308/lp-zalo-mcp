@@ -43,6 +43,9 @@ export class Keys {
   }
 
   // Agent đọc mọi nơi nhưng chỉ gửi vào các hội thoại chủ đã chọn. Danh sách trống = bỏ quyền gửi.
+  // Quyền gửi cũng là dữ liệu của tài khoản vừa xoá.
+  clearThreads() { for (const k of this.list()) if (k.writeThreads?.length) this.setWriteThreads(k.id, []); }
+
   setWriteThreads(id, threads) {
     const rows = this.#load();
     const k = rows.find((x) => x.id === id);

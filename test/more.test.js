@@ -77,7 +77,7 @@ test("lịch sử nhóm: tin cũ không đẩy tin mới, không dựng lại ti
   assert.ok(!JSON.stringify(r).includes("đã gỡ") && !JSON.stringify(r).includes("cliMsgId"));
   assert.deepEqual(r.next, { beforeMsgId: "6000000001", older: true });
   assert.equal(core.sent.get(G, "5500000000"), null);
-  assert.equal(core.store.last(G).uidFrom, U);
+  assert.equal((await core.store.last(G)).uidFrom, U);
   assert.equal((await call("list_messages", { threadId: G, limit: 1 })).items[0].msgId, "7000000499");
   assert.ok(core.store.get(G, "7000000000"));
   assert.equal(core.sent.get(G, "6000000002").cliMsgId, "60000000029");

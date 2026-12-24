@@ -1,12 +1,13 @@
 // Việc của chủ tài khoản mà agent chỉ được XIN: hộp hỏi hiện ngay trong ứng dụng AI, người dùng tự bấm.
 // Câu trả lời đi thẳng từ ứng dụng về đây, agent không trả lời thay được. Ứng dụng không có hộp hỏi thì câu hỏi hiện trên trang quản lý.
 const threadId = { type: "string", pattern: "^\\d{5,25}$", description: "ID nhóm hoặc người, lấy từ list_groups, list_friends" };
-const tool = (name, description, properties = {}, hints = {}) => ({ name, description, inputSchema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false }, annotations: { openWorldHint: false, ...hints } });
+const tool = (name, description, properties = {}, hints = {}, required = Object.keys(properties)) => ({ name, description, inputSchema: { type: "object", properties, required, additionalProperties: false }, annotations: { openWorldHint: false, ...hints } });
 
 export const CONSENT_TOOLS = [
   tool("allow_sending", "Xin người dùng cho gửi tin, tệp, @nhắc tên, nhắc hẹn, ghi chú, bình chọn và đặt lịch trong một nhóm hoặc chat riêng. Người dùng tự bấm đồng ý. Chỉ gọi khi người dùng muốn gửi vào đó", { threadId }),
   tool("stop_sending", "Bỏ quyền gửi vào một nhóm hoặc chat riêng. Người dùng được hỏi lại, đồng ý thì có hiệu lực ngay", { threadId }),
-  tool("sign_out", "Xin người dùng cho đăng xuất tài khoản Zalo khỏi máy này. Người dùng tự bấm đồng ý", {}, { destructiveHint: true }),
+  tool("sync_history", "Xin người dùng cho lấy tin cũ từ điện thoại về máy này, kể cả chat riêng. Người dùng đồng ý ở đây rồi bấm tiếp trên điện thoại. Đang lấy thì gọi lại để xem tiến độ", { days: { type: "integer", minimum: 1, maximum: 3650, description: "Số ngày gần đây, mặc định 30" }, again: { type: "boolean", description: "Lấy thêm lượt nữa dù vừa xong" } }, {}, []),
+  tool("sign_out", "Xin người dùng cho đăng xuất tài khoản Zalo khỏi máy này. Người dùng tự bấm đồng ý", { purge: { type: "boolean", description: "Xoá sạch cả tin đã lưu trên máy. Chỉ đặt khi người dùng nói muốn xoá dữ liệu" } }, { destructiveHint: true }, []),
   tool("open_manager", "Mở trang quản lý trên máy người dùng: quét QR đăng nhập, đăng xuất, quyền gửi, ứng dụng đã nối, lịch nhắc"),
 ];
 
@@ -26,7 +27,7 @@ async function warnings(id, place, host) {
   return (twins ? ` Chú ý: còn ${twins} nhóm hoặc người khác trùng tên này.` : "") + (place.members || f.items.some((x) => x.userId === id) ? "" : " Người này không thấy trong danh sách bạn bè.");
 }
 
-// host = { get(đường dẫn), where(threadId) } để hỏi trước khi xoá; bản cài trên máy có thêm { keyId, overview(), setThreads(keyId, ids), signOut(), openPage(), askPage(câu hỏi) }.
+// host = { get(đường dẫn), where(threadId) } để hỏi trước khi xoá; bản cài trên máy có thêm { keyId, overview(), setThreads(keyId, ids), sync(days), signOut(purge), openPage(), askPage(câu hỏi) }.
 // ask(câu hỏi) → "accept" | "decline" | "cancel" | "unsupported" (không có chỗ nào để hỏi) | "failed" (có, nhưng không hiện được)
 export async function runConsent(name, args, host, ask) {
   if (name === "open_manager") { await host.openPage(); return { message: "Đã mở trang quản lý trong trình duyệt của người dùng." }; }
@@ -40,9 +41,23 @@ export async function runConsent(name, args, host, ask) {
   if (name === "sign_out") {
     const { o } = await me();
     if (o.session.state !== "connected") return { message: "Không có tài khoản nào đang đăng nhập." };
-    const a = await ask(`Đăng xuất Zalo của ${clean(o.session.account?.displayName)} khỏi máy này? Mọi lịch nhắc bị xoá. Muốn dùng lại phải quét QR.`);
+    const purge = args.purge === true, n = o.session.history?.messages;
+    const a = await ask(purge ? `Đăng xuất Zalo của ${clean(o.session.account?.displayName)} và XOÁ SẠCH dữ liệu trên máy này? Mất${n ? ` ${n} tin` : " mọi tin"} đã lưu, lịch nhắc, quyền gửi, nhật ký. Không lấy lại được. Tin trên điện thoại vẫn còn.`
+      : `Đăng xuất Zalo của ${clean(o.session.account?.displayName)} khỏi máy này? Mọi lịch nhắc bị xoá.${n ? " Tin đã lưu vẫn nằm trên máy, mã hoá, đăng nhập lại mới xem được." : ""} Muốn dùng lại phải quét QR.`);
     if (a !== "accept") return refused(a);
-    return { signedOut: true, message: (await host.signOut()).note ?? "Đã đăng xuất." };
+    const r = await host.signOut(purge);
+    return { signedOut: true, ...(purge && { purged: true }), message: r.note ?? (purge ? "Đã đăng xuất và xoá sạch dữ liệu trên máy này." : "Đã đăng xuất.") };
+  }
+
+  if (name === "sync_history") {
+    const { o } = await me(), s = o.session.sync, days = args.days ?? 30;
+    if (!Number.isInteger(days) || days < 1 || days > 3650) throw fail("invalid_argument", "days phải là số ngày, từ 1 đến 3650.");
+    if (s?.state === "running" || (s?.state === "done" && !args.again && Date.now() - s.finishedAt < 10 * 60_000)) return s;
+    if (o.session.state !== "connected") throw fail("not_paired", "Chưa đăng nhập Zalo.");
+    if (!o.session.history?.on) throw fail("history_off", "Người dùng đang tắt lưu tin trên máy này. Bật lại ở trang quản lý rồi mới lấy tin cũ được.");
+    const a = await ask(`Lấy tin ${days} ngày gần đây từ điện thoại của ${clean(o.session.account?.displayName)} về máy này? Gồm mọi nhóm và chat riêng. Tin được mã hoá khi lưu, agent đọc và tìm được. Đồng ý rồi mở Zalo trên điện thoại và bấm đồng bộ khi được hỏi.`);
+    if (a !== "accept") return refused(a);
+    return { ...(await host.sync(days)), next: "Bảo người dùng mở Zalo trên điện thoại và bấm đồng ý đồng bộ, rồi gọi lại sync_history để xem tiến độ." };
   }
 
   const id = args.threadId;

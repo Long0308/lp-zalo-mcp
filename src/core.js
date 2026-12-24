@@ -8,6 +8,7 @@ import { FUNCTIONS } from "./functions.js";
 import { Schedules } from "./schedules.js";
 import { Sent } from "./sent.js";
 import { Store } from "./store.js";
+import { Vault, wipe } from "./vault.js";
 import { validate } from "./validate.js";
 
 const HIDDEN = /^(phone(number)?|sdt|cookie|zpw_enk|zpw_sek|imei|token|secret(key)?)$/i;
@@ -34,8 +35,11 @@ export class Core {
   #recent = [];
   #waiting = 0;
 
-  constructor({ dataDir, gapMs = [1000, 3000], perMinute = 15, maxQueue = 5, recallGapMs = 800 }) {
+  constructor({ dataDir, vault = null, archive = null, gapMs = [1000, 3000], perMinute = 15, maxQueue = 5, recallGapMs = 800 }) {
     this.dataDir = dataDir;
+    this.vault = vault ?? new Vault(dataDir);
+    this.archive = archive; // chỉ bản cài độc lập lưu tin xuống đĩa
+    this.names = new Map(); // tên người và nhóm đã hỏi Zalo
     this.gapMs = gapMs;
     this.perMinute = perMinute;
     this.maxQueue = maxQueue;
@@ -44,15 +48,22 @@ export class Core {
     fs.mkdirSync(outbox, { recursive: true, mode: 0o700 });
     this.files = new Files(outbox);
     this.sent = new Sent(path.join(dataDir, "sent.jsonl"));
-    this.store = new Store(this.sent);
+    this.store = new Store(this.sent, archive);
     this.api = null;
     this.schedules = null;
   }
 
-  setApi(api) { this.api = api; if (api) this.store.attach(api.listener); }
+  setApi(api) { this.api = api; if (api) this.store.attach(api.listener, () => this.api === api); }
+  openHistory(uid) { this.uid = uid; this.archive?.use(uid); }
+  setHistory(o) { this.archive.set(o); if (this.api && this.archive.options.on) this.archive.use(this.uid); return this.archive.status(); }
   clearApi() { this.api = null; } // giữ sổ tin để nối lại vẫn trích dẫn được
+  // Tin đã lưu vẫn nằm trên máy, mã hoá, mỗi tài khoản một tệp: đăng nhập lại đúng tài khoản đó mới mở ra.
   forget() { this.api = null; this.sent.clear(); this.schedules?.clear(); // threadId của tài khoản khác không dùng lại được
-    this.store = new Store(this.sent); }
+    this.archive?.close(); this.names.clear();
+    this.store = new Store(this.sent, this.archive); }
+
+  // Đăng xuất kèm xoá sạch.
+  purge() { this.forget(); wipe(this.dataDir, this.vault); }
 
   // Lịch nhắc chỉ có ở bản cài độc lập; ứng dụng nhúng đã có bộ lịch riêng.
   startSchedules(keys) {
@@ -100,7 +111,7 @@ export class Core {
     this.#inScope(key, f, a.toThreadIds ?? []);
     if (!this.api) throw new HttpError(503, "not_paired", "Chưa ghép tài khoản Zalo, hoặc phiên đã mất.");
     delete a.confirm;
-    const ctx = { api: this.api, store: this.store, files: this.files, allowedThreads: key.threads ?? null, sent: this.sent, schedules: this.schedules, keyId: key.id, pause: () => sleep(this.recallGapMs), auditLog: (n) => this.auditLog(n) };
+    const ctx = { api: this.api, store: this.store, files: this.files, allowedThreads: key.threads ?? null, sent: this.sent, schedules: this.schedules, keyId: key.id, pause: () => sleep(this.recallGapMs), addNames: (rows) => this.#addNames(rows), auditLog: (n) => this.auditLog(n) };
     const run = () => withTimeout(Promise.resolve().then(() => f.run(ctx, a))).catch((e) => { throw toHttp(e); });
     const writes = f.method !== "GET";
     try {
@@ -111,6 +122,18 @@ export class Core {
       if (writes && e.status !== 429) this.#audit(f, a, key, e.code ?? "error");
       throw e;
     }
+  }
+
+  // Tin lấy từ điện thoại không kèm tên người gửi, và sổ tin không có tên nhóm: hỏi Zalo một lần rồi nhớ. Không hỏi được thì để trống.
+  async #addNames(rows) {
+    const need = (ids) => [...new Set(ids)].filter((id) => id && id !== "0" && !this.names.has(id)).slice(0, 50);
+    const users = need(rows.flatMap((r) => [r.senderName ? null : r.senderId, r.threadId && this.store.typeOf(r.threadId) !== 1 ? r.threadId : null]));
+    const groups = need(rows.map((r) => (r.threadId && this.store.typeOf(r.threadId) === 1 ? r.threadId : null)));
+    await Promise.all([
+      users.length && this.api.getUserInfo(users).then((r) => { for (const u of Object.values(r?.changed_profiles ?? {})) this.names.set(String(u.userId), u.displayName); }),
+      groups.length && this.api.getGroupInfo(groups).then((r) => { for (const [id, g] of Object.entries(r?.gridInfoMap ?? {})) this.names.set(id, g.name); }),
+    ].map((p) => Promise.resolve(p).catch(() => {})));
+    return rows.map((r) => ({ ...(r.threadId && { threadId: r.threadId, threadName: this.names.get(r.threadId) ?? null }), ...r, senderName: r.senderName ?? this.names.get(r.senderId) ?? null }));
   }
 
   // Lệnh ghi chạy lần lượt, nghỉ ngẫu nhiên giữa hai lệnh: gửi dồn dập là lý do hay gặp khiến tài khoản bị khoá.

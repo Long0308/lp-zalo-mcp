@@ -37,6 +37,13 @@
   form#ask label { display:block; margin-bottom:8px; }
   :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #toast { position:sticky; bottom:16px; background:var(--ink); color:#fff; border-radius:8px; padding:12px 16px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px; }
+  select { font:inherit; min-height:44px; border:1px solid var(--line); border-radius:8px; padding:0 10px; color:var(--ink); background:var(--bg); }
+  label.tick { display:flex; gap:8px; align-items:center; margin-bottom:16px; } label.tick input { flex:none; width:20px; min-height:20px; margin:0; }
+  #hist b { font-weight:600; } #hist p { margin:0; } #syncing { margin-top:12px; font-weight:600; } #syncing:empty { display:none; }
+  dialog { width:min(520px, calc(100vw - 32px)); border:1px solid var(--line); border-radius:12px; padding:24px; color:var(--ink); background:var(--bg); }
+  dialog::backdrop { background:rgba(10,37,64,.45); } dialog .row { justify-content:flex-end; margin-top:0; }
+  button.danger { background:var(--bad); border-color:var(--bad); } button.danger:hover { background:#A80000; }
   footer { color:var(--dim); font-size:14px; max-width:75ch; }
   [hidden] { display:none !important; }
   @media (max-width:560px) { .account.pairing { grid-template-columns:1fr; } .qr { max-width:280px; } section { padding:20px 16px; } }
@@ -56,10 +63,21 @@
           <h2>Tài khoản</h2>
           <div id="status" role="status" aria-live="polite"></div>
           <p id="how">Mở Zalo trên điện thoại, chọn quét mã QR, quét mã này rồi bấm xác nhận.</p>
+          <label class="tick" id="also"><input type="checkbox" id="withOld" checked> Ghép xong lấy luôn tin cũ 30 ngày từ điện thoại</label>
           <button id="go" type="button">Lấy mã QR</button>
           <button id="off" type="button" class="plain off" hidden>Đăng xuất</button>
         </div>
       </div>
+    </section>
+    <section id="hist">
+      <h2>Tin đã lưu</h2>
+      <p id="stored"></p>
+      <div class="row" id="pull">
+        <select id="days" aria-label="Lấy tin trong khoảng"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="90">90 ngày</option><option value="365">1 năm</option></select>
+        <button id="sync" type="button" class="plain">Lấy tin cũ từ điện thoại</button>
+        <button id="keep" type="button" class="plain off"></button>
+      </div>
+      <div id="syncing" role="status" aria-live="polite"></div>
     </section>
     <section>
       <h2>Quyền gửi</h2>
@@ -77,6 +95,13 @@
       <ul id="schedules"></ul>
     </section>
   </div>
+  <dialog id="leave" aria-labelledby="leaveTitle">
+    <h2 id="leaveTitle">Đăng xuất khỏi máy này?</h2>
+    <p>Agent không đọc được tài khoản này nữa và mọi lịch nhắc bị xoá. Muốn dùng lại phải quét QR.</p>
+    <label class="tick"><input type="checkbox" id="purge"> Xoá sạch dữ liệu trên máy này</label>
+    <p id="purgeNote"></p>
+    <div class="row"><button type="button" class="plain" id="stay">Ở lại</button><button type="button" id="leaveGo">Đăng xuất</button></div>
+  </dialog>
   <div id="toast" role="alert" hidden></div>
   <footer>Cổng dùng chỗ của Zalo trên trình duyệt; điện thoại và Zalo PC vẫn chạy bình thường. Đừng mở chat.zalo.me bằng tài khoản này, bên mở sau sẽ ngắt bên mở trước. Đây là API không chính thức, Zalo có thể khoá tài khoản.</footer>
 </main>
@@ -128,7 +153,25 @@
     $("status").textContent = on ? "Đang đăng nhập: " + (s.account?.displayName || s.account?.userId) : [TEXT[s.state], s.message].filter(Boolean).join(" ");
     $("status").className = on ? "good" : ["expired", "displaced"].includes(s.state) || s.message ? "bad" : "";
     $("go").hidden = on || busy; $("off").hidden = !on;
-    return busy || s.state === "disconnected";
+    $("also").hidden = on || busy || !s.history?.on;
+    drawHistory(s, on);
+    return busy || s.state === "disconnected" || s.sync?.state === "running";
+  }
+
+  const KEPT = { dpapi: "Windows giữ khoá, chỉ mở được bằng tài khoản Windows này", keychain: "Keychain của macOS giữ khoá", file: "khoá nằm trong tệp vault.json, chỉ người dùng này đọc được" };
+  const num = (n) => n.toLocaleString("vi-VN"), dmy = (ms) => new Date(ms).toLocaleDateString("vi-VN");
+  let hist = null;
+  function drawHistory(s, on) {
+    hist = s.history; $("hist").hidden = !hist;
+    if (!hist) return;
+    const y = s.sync, run = y?.state === "running";
+    $("stored").textContent = hist.error ?? (!hist.on ? "Đang tắt. Agent chỉ thấy tin tới từ lúc cổng khởi động, tắt máy là mất."
+      : [hist.messages === null ? "Đăng nhập để mở tin đã lưu." : hist.messages ? `${num(hist.messages)} tin từ ${dmy(hist.oldest)}, ${(hist.bytes / 1e6).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} MB.` : "Chưa có tin nào.",
+        `Giữ ${hist.days} ngày, mã hoá AES-256; ${KEPT[hist.protectedBy] ?? "khoá do máy này giữ"}.`].join(" "));
+    $("days").hidden = $("sync").hidden = !on || !hist.on || !!hist.error; $("sync").disabled = run;
+    $("keep").textContent = hist.on ? "Tắt lưu và xoá" : "Bật lưu"; $("keep").className = hist.on ? "plain off" : "plain";
+    $("syncing").className = y?.state === "failed" ? "bad" : y?.state === "done" ? "good" : "";
+    $("syncing").textContent = !y ? "" : !run ? y.message : y.step === "saving" ? "Đang lưu…" : y.step === "receiving" ? `Đang nhận: ${num(y.doneConversations)}/${num(y.conversations)} hội thoại, ${num(y.messages)} tin. Giữ Zalo mở trên điện thoại.` : "Mở Zalo trên điện thoại rồi bấm đồng ý đồng bộ. Điện thoại ghi tên máy này là Chrome - Windows.";
   }
 
   async function learnNames(ids) {
@@ -226,11 +269,26 @@
   }
   function open() { $("ask").hidden = true; $("panel").hidden = false; poll(); }
   $("ask").onsubmit = (e) => { e.preventDefault(); key = $("key").value.trim(); $("key").value = ""; open(); };
-  $("go").onclick = act(() => call("POST", "/v1/session/pairing").then(() => null));
-  $("off").onclick = (e) => {
-    if (!confirm("Đăng xuất? Agent sẽ không đọc được tài khoản này nữa và mọi lịch nhắc bị xoá. Muốn dùng lại phải quét QR, và Zalo chỉ cho xem tin từ lần quét mới.")) return;
-    act(async () => ({ message: (await call("DELETE", "/v1/session")).note ?? "Đã đăng xuất" }))(e);
+  $("go").onclick = act(() => call("POST", "/v1/session/pairing", { syncDays: !$("also").hidden && $("withOld").checked ? 30 : 0 }).then(() => null));
+  $("sync").onclick = act(() => call("POST", "/v1/session/sync", { days: Number($("days").value) }).then(() => null));
+  $("keep").onclick = (e) => {
+    if (!hist.on) return act(() => call("PUT", "/v1/history", { on: true }).then(() => ({ message: "Đã bật lưu tin" })))(e);
+    if (confirm("Tắt lưu và xoá mọi tin đã lưu trên máy này? Không lấy lại được từ đây; tin trên điện thoại vẫn còn.")) act(() => call("PUT", "/v1/history", { on: false }).then(() => ({ message: "Đã tắt lưu và xoá tin đã lưu" })))(e);
   };
+  const drawLeave = () => {
+    const p = $("purge").checked, n = hist?.messages;
+    $("purgeNote").textContent = p ? `Mất hẳn${n ? ` ${num(n)} tin` : " mọi tin"} đã lưu của mọi tài khoản từng đăng nhập ở đây, quyền gửi, nhật ký và khoá mã hoá. Tin trên điện thoại vẫn còn.`
+      : hist?.on ? "Tin đã lưu vẫn nằm trên máy, mã hoá. Đăng nhập lại đúng tài khoản này mới xem được." : "";
+    $("leaveGo").textContent = p ? "Đăng xuất và xoá sạch" : "Đăng xuất"; $("leaveGo").className = p ? "danger" : "";
+  };
+  $("off").onclick = () => { $("purge").checked = false; drawLeave(); $("leave").showModal(); };
+  $("purge").onchange = drawLeave;
+  $("stay").onclick = () => $("leave").close();
+  $("leaveGo").onclick = act(async () => {
+    const purge = $("purge").checked;
+    try { const r = await call("DELETE", "/v1/session" + (purge ? "?purge=true" : "")); return { message: r.note ?? (purge ? "Đã đăng xuất và xoá sạch dữ liệu trên máy này" : "Đã đăng xuất") }; }
+    finally { $("leave").close(); }
+  });
   if (key.startsWith("zmc_")) enter(); else if (key) open(); else $("ask").hidden = false;
 </script>
 </html>

@@ -1,10 +1,10 @@
 # Chức năng của lp-zalo-mcp
 
-153 hàm. Tên hàm là tên công cụ MCP; cột REST là đường gọi tương ứng. Tệp này sinh tự động từ mã nguồn, đừng sửa tay.
+154 hàm. Tên hàm là tên công cụ MCP; cột REST là đường gọi tương ứng. Tệp này sinh tự động từ mã nguồn, đừng sửa tay.
 
 Tham số có dấu `*` là bắt buộc. Cách cài và cách nối xem [README](README.md).
 
-## Đọc (`read`, 48 hàm)
+## Đọc (`read`, 49 hàm)
 
 Không thay đổi gì. Khoá của agent có sẵn mức này.
 
@@ -13,8 +13,9 @@ Không thay đổi gì. Khoá của agent có sẵn mức này.
 | `get_account` | Tài khoản Zalo đang ghép với cổng | không có | `GET /v1/account` |
 | `list_friends` | Danh sách bạn bè | q, limit | `GET /v1/friends` |
 | `get_user` | Hồ sơ công khai của một người | userId* | `GET /v1/users/{userId}` |
-| `list_threads` | Các hội thoại cổng đã thấy tin | limit | `GET /v1/threads` |
-| `list_messages` | Tin nhắn cổng đã nhận trong một hội thoại, mới nhất trước | threadId*, q, limit | `GET /v1/threads/{threadId}/messages` |
+| `list_threads` | Các hội thoại đã có tin, mới nhất trước | limit | `GET /v1/threads` |
+| `list_messages` | Tin của một nhóm hoặc chat riêng, mới nhất trước. Lọc theo chữ và khoảng thời gian | threadId*, q, limit, from, to | `GET /v1/threads/{threadId}/messages` |
+| `search_messages` | Tìm tin trong mọi hội thoại, mới nhất trước. Gõ không dấu cũng ra tin có dấu | q*, threadId, senderId, from, to, limit | `GET /v1/messages` |
 | `list_attachments` | Tệp, ảnh và link trong một hội thoại | threadId*, kind, q, limit | `GET /v1/threads/{threadId}/attachments` |
 | `list_sent_messages` | Tin do tài khoản này gửi trong một khoảng thời gian, còn khoá thu hồi. Gọi trước recall_messages để xem trước | threadId*, from*, to*, q | `GET /v1/threads/{threadId}/sent-messages` |
 | `list_events` | Cảm xúc, thu hồi và thay đổi nhóm vừa xảy ra | threadId*, limit | `GET /v1/threads/{threadId}/events` |
@@ -185,7 +186,7 @@ Cần `confirm: true`, phần lớn cần thêm đúng tên nhóm hoặc ngườ
 | `upgrade_to_community` | Nâng nhóm thành cộng đồng. Không đổi ngược được | groupId*, expectedName*, confirm* | `PUT /v1/groups/{groupId}/community` |
 | `disperse_group` | Giải tán nhóm: mọi thành viên mất nhóm, không khôi phục được | groupId*, expectedName*, confirm* | `DELETE /v1/groups/{groupId}` |
 
-## Hỏi người dùng ngay trong ứng dụng AI (4 công cụ, chỉ có ở MCP của bản cài trên máy)
+## Hỏi người dùng ngay trong ứng dụng AI (5 công cụ, chỉ có ở MCP của bản cài trên máy)
 
 Agent chỉ xin, người dùng tự bấm trong ứng dụng hoặc trên trang quản lý. Mọi hàm có `confirm` ở các bảng trên cũng hỏi như vậy, từng lần một.
 
@@ -193,5 +194,6 @@ Agent chỉ xin, người dùng tự bấm trong ứng dụng hoặc trên trang
 |---|---|
 | `allow_sending` | Xin người dùng cho gửi tin, tệp, @nhắc tên, nhắc hẹn, ghi chú, bình chọn và đặt lịch trong một nhóm hoặc chat riêng. Người dùng tự bấm đồng ý. Chỉ gọi khi người dùng muốn gửi vào đó |
 | `stop_sending` | Bỏ quyền gửi vào một nhóm hoặc chat riêng. Người dùng được hỏi lại, đồng ý thì có hiệu lực ngay |
+| `sync_history` | Xin người dùng cho lấy tin cũ từ điện thoại về máy này, kể cả chat riêng. Người dùng đồng ý ở đây rồi bấm tiếp trên điện thoại. Đang lấy thì gọi lại để xem tiến độ |
 | `sign_out` | Xin người dùng cho đăng xuất tài khoản Zalo khỏi máy này. Người dùng tự bấm đồng ý |
 | `open_manager` | Mở trang quản lý trên máy người dùng: quét QR đăng nhập, đăng xuất, quyền gửi, ứng dụng đã nối, lịch nhắc |

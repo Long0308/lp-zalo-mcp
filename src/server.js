@@ -106,12 +106,12 @@ export function createServer({ core, keys, session = null, hosts = [], stop = nu
     throw new HttpError(401, "unauthorized", "Thiếu khoá hoặc khoá không còn hiệu lực.");
   }
 
-  async function mcp(req, res, key, signal) {
+  async function mcp(req, res, key, signal, allTools) {
     const [{ StreamableHTTPServerTransport }, { createMcpServer }] = await Promise.all([
       import("@modelcontextprotocol/sdk/server/streamableHttp.js"), import("./mcp.js")]);
     if (req.method !== "POST") throw new HttpError(405, "method_not_allowed", "MCP ở đây không giữ phiên, chỉ nhận POST.");
     const server = createMcpServer({
-      list: () => core.functionsFor(key), call: (n, a) => core.call(n, a, key, signal),
+      allTools, list: () => core.functionsFor(key), call: (n, a) => core.call(n, a, key, signal),
       pairing: session && key.levels.includes("owner") ? () => (session.state === "connected" ? session.status() : session.startPairing()) : null,
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -169,17 +169,29 @@ export function createServer({ core, keys, session = null, hosts = [], stop = nu
       if (!key.levels.includes("owner")) throw new HttpError(403, "level_not_allowed", 'Mở trang quản lý cần khoá mức "owner".');
       return { code: issue("zmc_", key.id, CODE_MS) };
     }
-    if (p === "/mcp") return mcp(req, res, key, gone.signal);
+    if (p === "/mcp") return mcp(req, res, key, gone.signal, url.searchParams.get("tools") === "all");
     if (p === "/v1/openapi.json" && req.method === "GET") return openapi();
     if (p === "/v1/functions" && req.method === "GET") {
       return { items: core.functionsFor(key).map(({ name, level, method, path, summary, inputSchema }) => ({ name, level, method, path, summary, inputSchema })), owner: key.levels.includes("owner") && !!session, keyId: key.id };
     }
-    if (p === "/v1/session" || p === "/v1/session/pairing") {
+    if (["/v1/session", "/v1/session/pairing", "/v1/session/sync"].includes(p)) {
       if (!session) throw new HttpError(409, "managed_by_host", "Phiên Zalo do ứng dụng chủ giữ, không ghép ở đây được.");
       if (!key.levels.includes("owner")) throw new HttpError(403, "level_not_allowed", 'Ghép tài khoản cần khoá mức "owner".');
-      const action = { "GET /v1/session": "status", "DELETE /v1/session": "logout", "GET /v1/session/pairing": "status", "POST /v1/session/pairing": "startPairing", "DELETE /v1/session/pairing": "cancelPairing" }[`${req.method} ${p}`];
+      const action = { "GET /v1/session": "status", "DELETE /v1/session": "logout", "GET /v1/session/pairing": "status", "POST /v1/session/pairing": "startPairing", "DELETE /v1/session/pairing": "cancelPairing", "POST /v1/session/sync": "startSync" }[`${req.method} ${p}`];
       if (!action) throw new HttpError(405, "method_not_allowed", "Không hỗ trợ phương thức này.");
-      return session[action]();
+      if (req.method === "POST") return session[action](await readJson(req)); // { syncDays } khi ghép, { days } khi đồng bộ
+      if (action !== "logout") return session[action]();
+      const purge = url.searchParams.get("purge") === "true", out = await session.logout({ purge });
+      if (purge) keys.clearThreads();
+      return out;
+    }
+    if (p === "/v1/history" && core.archive) {
+      if (!key.levels.includes("owner")) throw new HttpError(403, "level_not_allowed", 'Đổi việc lưu tin cần khoá mức "owner".');
+      if (req.method === "GET") return core.archive.status();
+      if (req.method !== "PUT") throw new HttpError(405, "method_not_allowed", "Không hỗ trợ phương thức này.");
+      const { on, days } = await readJson(req);
+      if ((on !== undefined && typeof on !== "boolean") || (days !== undefined && !(Number.isInteger(days) && days >= 1 && days <= 3650))) throw new HttpError(400, "invalid_argument", "on phải là true/false, days từ 1 đến 3650.");
+      return core.setHistory({ on, days });
     }
     if (session && (p === "/v1/asks" || p.startsWith("/v1/asks/"))) {
       if (!key.levels.includes("owner")) throw new HttpError(403, "level_not_allowed", 'Hỏi và trả lời thay chủ cần khoá mức "owner".');

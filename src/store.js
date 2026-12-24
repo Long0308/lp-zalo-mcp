@@ -1,5 +1,5 @@
-// Sổ tin trong BỘ NHỚ: đủ khoá (msgId + cliMsgId + nội dung gốc) để trích dẫn, thả cảm xúc, thu hồi.
-// Không ghi tin của người khác xuống đĩa; khởi động lại là bắt đầu sổ mới.
+// Sổ tin: đủ khoá (msgId + cliMsgId + nội dung gốc) để trích dẫn, thả cảm xúc, thu hồi.
+// Luôn có bản trong bộ nhớ. Bản cài độc lập có thêm archive.js: tin được mã hoá rồi lưu xuống đĩa, và mọi lệnh đọc lấy từ đó.
 const PER_THREAD = 500;
 const MAX_THREADS = 500;
 const MAX_TOTAL = 20_000; // tổng số tin giữ lại, vì cổng có thể chạy trong tiến trình của ứng dụng chủ
@@ -21,12 +21,42 @@ function describe(d) {
 
 const plain = ({ raw, type, ...m }) => m;
 
+// Một dòng sổ, dựng lại được từ những gì đã lưu.
+export const toRow = ({ raw, type, time, senderName = null, isSelf = false, replyTo = null, recalled = false }) => ({
+  msgId: String(raw.msgId), senderId: String(raw.uidFrom ?? ""), senderName, isSelf, time, msgType: String(raw.msgType ?? ""), type, raw, recalled, replyTo,
+  ...(recalled ? { text: "", links: [] } : describe(raw)) });
+
+// Gõ không dấu thì tìm không dấu; gõ có dấu thì phải đúng dấu. Mọi chữ trong câu tìm đều phải có mặt.
+const fold = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
+export function matcher(q) {
+  if (!q) return () => true;
+  const s = q.normalize("NFC").toLowerCase(), bare = fold(s) === s, words = s.split(/\s+/).filter(Boolean);
+  return (text) => { const t = String(text ?? "").normalize("NFC").toLowerCase(), x = bare ? fold(t) : t; return words.every((w) => x.includes(w)); };
+}
+
+// Tin đồng bộ từ điện thoại đánh số loại tin; đổi về tên mà websocket dùng để đọc chung một kiểu.
+const TYPES = { 31: "chat.voice", 32: "chat.photo", 36: "chat.sticker", 37: "chat.doodle", 38: "chat.recommended", 43: "chat.location.new", 44: "chat.video.msg", 46: "share.file", 49: "chat.gif" };
+function fromPhone(m, type, me) {
+  const type_ = TYPES[m.msgType] ?? (m.meta?.attachs?.length ? `phone.${m.msgType}` : "webchat");
+  let content = m.content;
+  if (type_ !== "webchat") {
+    let o = null; try { o = JSON.parse(m.content); } catch { /* chữ thường */ }
+    content = { ...(o && typeof o === "object" ? o : { description: m.content }), ...m.meta?.attachs?.[0] };
+  }
+  const has = m.msgId && m.msgId !== "0"; // điện thoại không có mã chung thì tin chỉ để đọc
+  return toRow({ type, time: m.ts, isSelf: m.uidFrom === me, replyTo: m.meta?.quote?.globalMsgId && m.meta.quote.globalMsgId !== "0" ? m.meta.quote.globalMsgId : null,
+    raw: { content, msgType: type_, uidFrom: m.uidFrom ?? "", msgId: has ? m.msgId : `c${m.cliMsgId}`, cliMsgId: m.cliMsgId, ts: String(m.ts), ttl: m.meta?.ttl ?? 0 } });
+}
+
 export class Store {
   #threads = new Map(); // threadId → { type, items: Map(msgId → m), events: [] }
   #total = 0;
   #gone = new Set(); // mã tin đã thu hồi, kể cả tin chưa từng thấy ⇒ lịch sử lấy sau không dựng lại nội dung
 
-  constructor(sent = null) { this.sent = sent; }
+  constructor(sent = null, archive = null) { this.sent = sent; this.archive = archive; }
+
+  get #disk() { return this.archive?.ready ? this.archive : null; }
+  #hidden(threadId, msgId) { const m = this.#disk?.get(threadId, msgId); return this.#gone.has(msgId) || m === null || !!m?.recalled; }
 
   #thread(id, type) {
     let t = this.#threads.get(id);
@@ -50,11 +80,7 @@ export class Store {
     }
     // Chỉ giữ các trường cần để trích dẫn, thả cảm xúc, thu hồi, báo đã xem.
     const raw = { content: d.content, msgType: d.msgType, propertyExt: d.propertyExt, uidFrom: d.uidFrom, idTo: d.idTo, msgId: d.msgId, cliMsgId: d.cliMsgId, ts: d.ts, ttl: d.ttl, st: d.st, at: d.at, cmd: d.cmd };
-    return {
-      msgId: String(d.msgId), senderId: String(d.uidFrom ?? ""), senderName: d.dName ?? null, isSelf: msg.isSelf === true,
-      time: Number(d.ts) || Date.now(), msgType: String(d.msgType ?? ""), type: msg.type, raw, recalled: false,
-      replyTo: d.quote?.globalMsgId ? String(d.quote.globalMsgId) : null, ...describe(d),
-    };
+    return toRow({ raw, type: msg.type, time: Number(d.ts) || Date.now(), senderName: d.dName ?? null, isSelf: msg.isSelf === true, replyTo: d.quote?.globalMsgId ? String(d.quote.globalMsgId) : null });
   }
 
   addMessage(msg) {
@@ -62,9 +88,11 @@ export class Store {
     if (!d?.msgId || !msg.threadId) return;
     const t = this.#thread(String(msg.threadId), msg.type);
     if (!t.items.has(String(d.msgId))) this.#total++;
-    t.items.set(String(d.msgId), this.#row(msg, String(msg.threadId)));
+    const row = this.#row(msg, String(msg.threadId));
+    t.items.set(String(d.msgId), row);
     if (t.items.size > PER_THREAD) { t.items.delete(t.items.keys().next().value); this.#total--; }
     while (this.#total > MAX_TOTAL && this.#threads.size > 1) this.#dropOldest();
+    this.#disk?.put(String(msg.threadId), msg.type, [row]);
   }
 
   // Tin cũ lấy từ Zalo: xếp lại theo giờ rồi mới cắt, để tin cũ không đẩy tin mới ra khỏi sổ.
@@ -72,12 +100,13 @@ export class Store {
   addHistory(threadId, msgs, type = 1) {
     if (!msgs.length) return []; // không dựng hội thoại rỗng trong list_threads
     const t = this.#thread(threadId, type);
-    const got = msgs.filter((m) => m?.data?.msgId && (t.items.has(String(m.data.msgId)) || !this.#gone.has(String(m.data.msgId)))).map((m) => t.items.get(String(m.data.msgId)) ?? this.#row({ ...m, isSelf: m.isSelf, type }, threadId));
+    const got = msgs.filter((m) => m?.data?.msgId && (t.items.has(String(m.data.msgId)) || !this.#hidden(threadId, String(m.data.msgId)))).map((m) => t.items.get(String(m.data.msgId)) ?? this.#row({ ...m, isSelf: m.isSelf, type }, threadId));
     const all = new Map([...t.items.values(), ...got].sort((a, b) => a.time - b.time).map((m) => [m.msgId, m]));
     this.#total -= t.items.size;
     t.items = new Map([...all].slice(-PER_THREAD));
     this.#total += t.items.size;
     while (this.#total > MAX_TOTAL && this.#threads.size > 1) this.#dropOldest();
+    this.#disk?.put(threadId, type, got);
     return got.sort((a, b) => b.time - a.time).map(plain);
   }
 
@@ -88,68 +117,133 @@ export class Store {
       if (!m?.threadId || !m.data) continue;
       const id = String(m.threadId);
       if (m.data.content && typeof m.data.content === "object" && "deleteMsg" in m.data.content) {
-        if (m.data.content.globalMsgId) this.recalled(id, String(m.data.content.globalMsgId));
+        if (m.data.content.globalMsgId) this.recalled(id, String(m.data.content.globalMsgId), m.type);
       } else by.set(id, [...(by.get(id) ?? []), m]);
     }
     for (const [id, list] of by) this.addHistory(id, list, list[0].type);
   }
 
-  last(threadId) { return [...(this.#threads.get(threadId)?.items.values() ?? [])].at(-1)?.raw ?? null; }
-  unseen(threadId, n) { return [...(this.#threads.get(threadId)?.items.values() ?? [])].filter((m) => !m.isSelf && !m.recalled).slice(-n).map((m) => m.raw); }
+  // Kho tin điện thoại gửi sang. alive() = vẫn là tài khoản đó, chưa đăng xuất.
+  async addSynced(conversations, me, alive = () => true) {
+    let added = 0;
+    for (const c of conversations) {
+      if (!c.threadId) continue; // Zalo không cho biết là ai
+      const rows = c.messages.filter((m) => m.status !== 1 && m.status !== 2).map((m) => fromPhone(m, c.type, me)); // 1, 2 = gửi hỏng, đang gửi
+      for (let i = 0; i < rows.length; i += 2000) {
+        if (!alive() || !this.#disk) return added;
+        added += this.#disk.put(c.threadId, c.type, rows.slice(i, i + 2000));
+        await new Promise((ok) => { setImmediate(ok); });
+      }
+    }
+    return added;
+  }
+
+  async #recent(threadId, n, ok = () => true) { // mới nhất trước
+    const out = [];
+    for await (const m of this.#rows({ threads: [threadId] })) { if (ok(m)) out.push(m); if (out.length >= n) break; }
+    return out;
+  }
+  async last(threadId) { return (await this.#recent(threadId, 1, (m) => /^\d+$/.test(m.msgId)))[0]?.raw ?? null; }
+  async unseen(threadId, n) { return (await this.#recent(threadId, n, (m) => !m.isSelf && !m.recalled && /^\d+$/.test(m.msgId))).reverse().map((m) => m.raw); }
 
   addEvent(kind, threadId, type, detail) {
     if (!threadId) return;
     const t = this.#thread(String(threadId), type);
     t.events.push({ kind, time: Date.now(), ...detail });
     if (t.events.length > PER_THREAD) t.events.shift();
-    if (kind === "recall" && detail.msgId) this.recalled(String(threadId), detail.msgId);
+    if (kind === "recall" && detail.msgId) this.recalled(String(threadId), detail.msgId, type);
   }
 
   // Người gửi đã thu hồi ⇒ cổng cũng không giữ nội dung nữa.
-  recalled(threadId, msgId) {
+  recalled(threadId, msgId, type = this.typeOf(threadId)) {
     this.sent?.remove(msgId);
+    this.#disk?.recall(threadId, msgId, type);
     this.#gone.add(msgId);
     if (this.#gone.size > MAX_TOTAL) this.#gone.delete(this.#gone.values().next().value);
     const m = this.#threads.get(threadId)?.items.get(msgId);
     if (m) Object.assign(m, { recalled: true, text: "", links: [], attachment: undefined, raw: { msgId: m.raw.msgId, cliMsgId: m.raw.cliMsgId, uidFrom: m.raw.uidFrom } });
   }
 
+  // Người dùng xoá tin ở phía mình: không giữ, không tìm ra nữa. Mã tin đã gửi vẫn còn trong sổ để thu hồi được.
+  hide(threadId, msgId) {
+    this.#disk?.hide(threadId, msgId, this.typeOf(threadId));
+    this.#gone.add(msgId);
+    if (this.#threads.get(threadId)?.items.delete(msgId)) this.#total--;
+  }
+
   get(threadId, msgId) {
-    const m = this.#threads.get(threadId)?.items.get(msgId);
+    const m = this.#threads.get(threadId)?.items.get(msgId) ?? this.#disk?.get(threadId, msgId);
     return m && !m.recalled ? m : null;
   }
 
-  typeOf(threadId) { return this.#threads.get(threadId)?.type; }
+  drop(threadId) { // người dùng xoá hội thoại
+    const t = this.#threads.get(threadId);
+    if (t) { this.#total -= t.items.size; this.#threads.delete(threadId); }
+    this.#disk?.drop(threadId);
+  }
+
+  typeOf(threadId) { return this.#threads.get(threadId)?.type ?? this.#disk?.typeOf(threadId); }
 
   threads(limit, allowed) {
+    if (this.#disk) {
+      const all = new Map(this.#disk.threads(Infinity, allowed).map((t) => [t.threadId, t]));
+      for (const m of this.#fleeting(null, 0, Infinity)) {
+        if (allowed && !allowed.includes(m.threadId)) continue;
+        const t = all.get(m.threadId) ?? { threadId: m.threadId, threadType: this.typeOf(m.threadId) === 1 ? "group" : "user", messages: 0, lastTime: 0 };
+        all.set(m.threadId, { ...t, messages: t.messages + 1, lastTime: Math.max(t.lastTime, m.time) });
+      }
+      return [...all.values()].sort((a, b) => b.lastTime - a.lastTime).slice(0, limit);
+    }
     return [...this.#threads].reverse().filter(([id]) => !allowed || allowed.includes(id)).slice(0, limit)
       .map(([id, t]) => ({ threadId: id, threadType: t.type === 1 ? "group" : "user", messages: t.items.size, lastTime: [...t.items.values()].at(-1)?.time ?? null }));
   }
 
-  messages(threadId, { q, limit }) {
-    const s = q?.toLowerCase();
-    return [...(this.#threads.get(threadId)?.items.values() ?? [])].reverse()
-      .filter((m) => !s || m.text.toLowerCase().includes(s)).slice(0, limit)
-      .map(plain);
+  async *#rows({ threads = null, from = 0, to = Infinity }) {
+    if (!this.#disk) { yield* this.#held(threads, from, to); return; }
+    const extra = this.#fleeting(threads, from, to);
+    for await (const m of this.#disk.scan({ threads, from, to: Math.min(to, Number.MAX_SAFE_INTEGER) })) {
+      while (extra.length && extra[0].time > m.time) yield extra.shift();
+      yield m;
+    }
+    yield* extra;
+  }
+  #held(threads, from, to) { // tin trong bộ nhớ, mới nhất trước
+    const all = (threads ?? [...this.#threads.keys()]).flatMap((id) => [...(this.#threads.get(id)?.items.values() ?? [])].reverse().map((m) => ({ threadId: id, ...m })));
+    return all.filter((m) => m.time >= from && m.time <= to).sort((a, b) => b.time - a.time);
+  }
+  // Tin tự xoá không xuống đĩa, nên phải ghép từ bộ nhớ vào khi đọc.
+  #fleeting(threads, from, to) { return this.#held(threads, from, to).filter((m) => Number(m.raw.ttl) > 0); }
+
+  // Tìm trong một, vài hoặc mọi hội thoại, mới nhất trước.
+  async search({ q, threads = null, senderId, from, to, limit }) {
+    const hit = matcher(q), out = [];
+    for await (const m of this.#rows({ threads, from, to })) {
+      if ((senderId && m.senderId !== senderId) || !hit(`${m.text} ${m.attachment?.name ?? ""}`)) continue;
+      if (out.length === limit) return { items: out, more: true };
+      out.push(plain(m));
+    }
+    return { items: out, more: false };
   }
 
-  attachments(threadId, { q, kind, limit }) {
-    const s = q?.toLowerCase();
-    const rows = [];
-    for (const m of [...(this.#threads.get(threadId)?.items.values() ?? [])].reverse()) {
-      const base = { msgId: m.msgId, senderName: m.senderName, time: m.time };
-      if (m.attachment) rows.push({ ...base, ...m.attachment });
-      for (const url of m.links) rows.push({ ...base, kind: "link", name: m.text.slice(0, 120) || null, url });
+  async messages(threadId, a) { return (await this.search({ ...a, threads: [threadId] })).items.map(({ threadId: _, ...m }) => m); }
+
+  async attachments(threadId, { q, kind, limit }) {
+    const hit = matcher(q), rows = [];
+    for await (const m of this.#rows({ threads: [threadId] })) {
+      const found = [...(m.attachment ? [m.attachment] : []), ...m.links.map((url) => ({ kind: "link", name: m.text.slice(0, 120) || null, url }))];
+      rows.push(...found.filter((r) => (!kind || r.kind === kind) && hit(`${r.name} ${r.url}`)).map((r) => ({ msgId: m.msgId, senderName: m.senderName, time: m.time, ...r })));
+      if (rows.length >= limit) break;
     }
-    return rows.filter((r) => (!kind || r.kind === kind) && (!s || `${r.name} ${r.url}`.toLowerCase().includes(s))).slice(0, limit);
+    return rows.slice(0, limit);
   }
 
   events(threadId, limit) { return (this.#threads.get(threadId)?.events ?? []).slice(-limit).reverse(); }
 
   // Gắn vào listener đang chạy (của chính cổng, hoặc của ứng dụng chủ).
-  attach(listener) {
+  // live() sai = kết nối cũ còn sót: tin của nó không được lẫn vào sổ của tài khoản đang đăng nhập.
+  attach(listener, live = () => true) {
     // Lỗi của sổ tin không được làm ứng dụng chủ mất tin.
-    const on = (name, fn) => listener.on(name, (x) => { try { fn(x); } catch (e) { console.error(`[lp-zalo-mcp] bỏ qua sự kiện ${name}:`, e?.message); } });
+    const on = (name, fn) => listener.on(name, (x) => { if (live()) try { fn(x); } catch (e) { console.error(`[lp-zalo-mcp] bỏ qua sự kiện ${name}:`, e?.message); } });
     on("message", (m) => this.addMessage(m));
     on("old_messages", (msgs) => this.addOld(msgs));
     on("reaction", (r) => this.addEvent("reaction", r.threadId, r.isGroup ? 1 : 0, {

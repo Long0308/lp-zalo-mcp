@@ -75,7 +75,7 @@ export function keyOf(ctx, a) {
   const m = ctx.store.get(a.threadId, a.msgId);
   if (!m) {
     throw new HttpError(404, "message_not_seen",
-      "Cổng chưa thấy tin này. Chỉ thao tác được trên tin nhận từ lúc cổng khởi động.");
+      "Cổng chưa có tin này. Gọi list_messages hoặc list_group_history để lấy đúng msgId.");
   }
   return m;
 }

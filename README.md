@@ -1,27 +1,27 @@
 # lp-zalo-mcp
 
-[![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-3E8914)](https://nodejs.org)
+[![Node.js 24 LTS](https://img.shields.io/badge/Node.js-24%20LTS-3E8914)](https://nodejs.org)
 [![MCP stdio và HTTP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%20HTTP-0B4FD9)](#-tích-hợp-ai-agent-mcp)
 [![REST OpenAPI 3.1](https://img.shields.io/badge/REST-OpenAPI%203.1-0B4FD9)](#rest)
-[![153 hàm Zalo](https://img.shields.io/badge/Zalo-153%20h%C3%A0m-5B9BF5)](CHUC-NANG.md)
+[![154 hàm Zalo](https://img.shields.io/badge/Zalo-154%20h%C3%A0m-5B9BF5)](CHUC-NANG.md)
 [![zca-js 2.4.0](https://img.shields.io/badge/zca--js-2.4.0-5C6795)](https://github.com/RFS-ADRENO/zca-js)
 [![Windows, Linux](https://img.shields.io/badge/ch%E1%BA%A1y%20tr%C3%AAn-Windows%20%C2%B7%20Linux-5C6795)](#cài-đặt)
 [![Giấy phép MIT](https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-MIT-0A2540)](LICENSE)
 
-Cho Claude, Codex, VS Code, Cursor, Hermes hoặc chương trình của bạn dùng tài khoản Zalo cá nhân của bạn: đọc và tóm tắt tin, gửi tin, @nhắc tên, đặt lịch nhắc việc, quản lý nhóm, tệp, bình chọn. Ghép tài khoản bằng mã QR. Cùng một bộ 153 hàm được mở ra theo hai chuẩn: MCP (`/mcp`) và REST (`/v1/...`).
+Cho Claude, Codex, VS Code, Cursor, Hermes hoặc chương trình của bạn dùng tài khoản Zalo cá nhân của bạn: đọc và tóm tắt tin, gửi tin, @nhắc tên, đặt lịch nhắc việc, quản lý nhóm, tệp, bình chọn. Ghép tài khoản bằng mã QR. Cùng một bộ 154 hàm được mở ra theo hai chuẩn: MCP (`/mcp`) và REST (`/v1/...`).
 
 > **Đọc trước khi dùng.** Gói này chạy trên [zca-js](https://github.com/RFS-ADRENO/zca-js), một API **không chính thức**. Zalo có thể khoá tài khoản. Hãy dùng tài khoản phụ, gửi ít và đều.
 
 **[Cài đặt](#cài-đặt)** · **[Đăng nhập](#đăng-nhập-zalo)** · **[Cách sử dụng](#cách-sử-dụng)** · **[Tích hợp AI Agent](#-tích-hợp-ai-agent-mcp)** · **[Kiến trúc](#kiến-trúc)** · **[Công nghệ](#công-nghệ)** · **[Cập nhật và gỡ](#quản-lý-và-cập-nhật)** · **[REST](#rest)** · **[An toàn](#an-toàn)**
 
-Hướng dẫn từng bước có hình: [docs/HUONG-DAN.pdf](docs/HUONG-DAN.pdf). Danh sách đủ 153 hàm: [CHUC-NANG.md](CHUC-NANG.md).
+Hướng dẫn từng bước có hình: [docs/HUONG-DAN.pdf](docs/HUONG-DAN.pdf). Danh sách đủ 154 hàm: [CHUC-NANG.md](CHUC-NANG.md).
 
 ## Cài đặt
 
-Cần Node.js 22 trở lên, không cần Git.
+Cần Node.js **24.24.0** trở lên (nên dùng), 22.24.0 trở lên hoặc 26.15.1 trở lên. Không cần Git. Bản cũ hơn, và các dòng 20, 23, 25, thiếu bản vá bảo mật nên cổng không chạy.
 
 ```bash
-npm install -g https://github.com/Long0308/lp-zalo-mcp/archive/refs/tags/v0.5.1.tar.gz
+npm install -g https://github.com/Long0308/lp-zalo-mcp/archive/refs/tags/v0.6.0.tar.gz
 lp-zalo-mcp setup
 ```
 
@@ -44,11 +44,12 @@ Mỗi người chạy hai lệnh này **trên máy của mình** và quét QR b�
 
 1. Trên trang quản lý, bấm **Lấy mã QR**. Trang không tự mở thì chạy `lp-zalo-mcp login`.
 2. Mở Zalo trên điện thoại, quét mã, rồi bấm xác nhận trên điện thoại.
-3. Trang hiện **Đang đăng nhập** kèm tên bạn. Mở lại ứng dụng AI để dùng.
+3. Để dấu chọn **Ghép xong lấy luôn tin cũ 30 ngày** thì điện thoại hỏi thêm một lần: bấm đồng ý đồng bộ, giữ Zalo mở tới khi xong.
+4. Trang hiện **Đang đăng nhập** kèm tên bạn. Mở lại ứng dụng AI để dùng.
 
 ![Mã QR đăng nhập trên trang quản lý](docs/trang-qr.png)
 
-Cổng không hỏi mật khẩu hay OTP. Phiên được giữ trong `~/.lp-zalo-mcp`, nên khởi động lại máy không phải quét lại.
+Cổng không hỏi mật khẩu hay OTP. Phiên được mã hoá và giữ trong `~/.lp-zalo-mcp`, nên khởi động lại máy không phải quét lại.
 
 Cổng giữ chỗ của Zalo trên **trình duyệt**, tách với điện thoại và Zalo Desktop. Khi cổng đang chạy, đừng mở `chat.zalo.me` bằng tài khoản đó: bên mở sau sẽ ngắt bên mở trước. Nếu bị ngắt, cổng dừng lại chứ không giành lại phiên.
 
@@ -59,7 +60,8 @@ Nói với AI bằng lời thường. Không cần nhớ tên hàm.
 | Muốn | Nói |
 |---|---|
 | Tóm tắt | "Tóm tắt nhóm Dự án từ sáng tới giờ, ai đang chờ tôi trả lời?" |
-| Tìm | "Ai trong nhóm Dự án gửi bản vẽ tầng 3, lúc nào?" |
+| Tìm | "Tìm mọi tin nói về bản vẽ tầng 3, ai gửi, lúc nào?" |
+| Lấy tin cũ | "Lấy tin Zalo 90 ngày gần đây từ điện thoại." |
 | Gửi và gắn tên | "Gửi vào nhóm Dự án: @An nộp báo cáo giúp nhé." |
 | Gửi tệp | "Gửi tệp bao-cao.pdf vào nhóm Dự án." |
 | Nhắc định kỳ | "16:30 thứ Hai đến thứ Sáu, nhắc @An trong nhóm Dự án nộp báo cáo ngày." |
@@ -80,7 +82,7 @@ Agent vẫn đọc mọi hội thoại nhưng chỉ gửi được vào chỗ đ
 
 | Việc | Hỏi |
 |---|---|
-| Cho gửi vào một chỗ mới, bỏ quyền gửi, đăng xuất | mỗi lần |
+| Cho gửi vào một chỗ mới, bỏ quyền gửi, lấy tin cũ từ điện thoại, đăng xuất | mỗi lần |
 | Thu hồi tin, xoá nhắc hẹn, xoá lịch | mỗi lần |
 | Thêm hoặc mời người ra, đổi cài đặt nhóm, giải tán, rời nhóm, huỷ bạn | mỗi lần; các mức này mặc định không cấp cho agent |
 | Đọc tin; gửi tin, tệp, bình chọn, đặt lịch vào chỗ đã cho | cổng không hỏi; ứng dụng AI có thể hỏi theo cài đặt của nó |
@@ -111,6 +113,28 @@ Có hai kiểu nhắc:
 
 Lịch dùng quyền của khoá đã đặt nó: bỏ quyền gửi, thu hồi khoá hoặc đăng xuất thì lịch ngừng gửi. Tối đa 50 lịch.
 
+## Tin đã lưu và mã hoá
+
+Cổng lưu tin nhận được xuống máy của bạn để tìm lại được, kể cả sau khi khởi động lại. Mặc định giữ 365 ngày.
+
+| Muốn | Trên trang quản lý, mục **Tin đã lưu** | Bằng lệnh |
+|---|---|---|
+| Lấy tin cũ, cả chat riêng | chọn số ngày, bấm **Lấy tin cũ từ điện thoại**, rồi đồng ý trên điện thoại | `lp-zalo-mcp sync --days 90` |
+| Đổi số ngày giữ | | `lp-zalo-mcp history on --days 180` |
+| Tắt và xoá tin đã lưu | **Tắt lưu và xoá** | `lp-zalo-mcp history off` |
+
+Điện thoại ghi tên máy xin đồng bộ là "Chrome - Windows". Điện thoại chỉ gửi được những tin còn nằm trên nó.
+
+| Dữ liệu | Trên đĩa |
+|---|---|
+| Phiên Zalo, tin nhắn, tên người gửi, mã hội thoại | mã hoá AES-256-GCM |
+| Khoá mã hoá | Windows giữ bằng DPAPI, macOS giữ trong Keychain. Linux chưa có kho tương đương nên khoá nằm trong tệp `vault.json`, chỉ người dùng đó đọc được |
+| Tin tự xoá | không bao giờ ghi xuống đĩa |
+| Tin bị thu hồi | xoá nội dung ngay khi nhận lệnh thu hồi |
+| Lịch nhắc, mã tin đã gửi, sổ kiểm | không mã hoá; sổ kiểm không có nội dung tin |
+
+Trên Windows và macOS, chép thư mục này sang máy khác thì không mở được. Trên Linux, ai chép được cả thư mục thì mở được. Ở mọi hệ điều hành, mã hoá **không** chặn được phần mềm độc hại chạy bằng chính tài khoản của bạn. AES-256 dùng một khoá chung cho mã và giải mã; máy tính lượng tử theo hiểu biết hiện nay không phá được nó, khác với RSA. Mã QR và đường truyền tới Zalo do Zalo quyết định, gói này không đổi được.
+
 ## 🤖 Tích hợp AI Agent (MCP)
 
 `setup` tự nối các ứng dụng dưới đây khi tìm thấy trên máy. Bạn chỉ cần mở lại ứng dụng. Mọi ứng dụng dùng chung một cổng, một phiên Zalo.
@@ -127,6 +151,8 @@ Lịch dùng quyền của khoá đã đặt nó: bỏ quyền gửi, thu hồi 
 | OpenCode | `~/.config/opencode/opencode.json` | `~/.config/opencode/skills/lp-zalo-mcp` |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` | `~/.codeium/windsurf/skills/lp-zalo-mcp` |
 | Hermes | `config.yaml` của Hermes | `skills/lp-zalo-mcp` của Hermes; **không tự nối**, xem [bên dưới](#hermes) |
+
+Agent thấy 12 công cụ cho việc hay dùng; các hàm còn lại gom vào `zalo_read`, `zalo_send`, `zalo_manage`, `zalo_danger` theo mức quyền, để không tốn chỗ trong mỗi phiên chat. Bấm "luôn cho phép" với `zalo_read` không mở theo việc gửi hay xoá. Muốn mỗi hàm một công cụ như trước thì khai biến môi trường `LP_ZALO_TOOLS=all` cho lệnh `mcp`, hoặc nối vào `/mcp?tools=all`.
 
 MCP cho AI công cụ để làm việc với Zalo. Skill dạy nó dùng cho đúng: hỏi trước khi gửi, tìm đúng nhóm, chọn đúng kiểu nhắc. Không có skill thì công cụ vẫn chạy.
 
@@ -206,10 +232,11 @@ codex mcp add zalo --url http://127.0.0.1:4930/mcp --bearer-token-env-var LP_ZAL
 | Tệp trong `src/` | Vai trò |
 |---|---|
 | `server.js`, `openapi.js` | HTTP: REST, MCP qua HTTP, trang quản lý |
-| `mcp.js`, `consent.js` | công cụ MCP, câu hỏi xin đồng ý |
+| `mcp.js`, `toolset.js`, `consent.js` | công cụ MCP, gom nhóm công cụ, câu hỏi xin đồng ý |
 | `core.js`, `keys.js`, `validate.js` | kiểm quyền, kiểm tham số, xếp hàng lệnh ghi, lọc số điện thoại |
-| `functions.js`, `functions-more.js` | 153 hàm Zalo |
-| `session.js`, `store.js`, `sent.js` | phiên Zalo, sổ tin trong bộ nhớ, khoá thu hồi |
+| `functions.js`, `functions-more.js` | 154 hàm Zalo |
+| `session.js`, `store.js`, `sent.js` | phiên Zalo, sổ tin, khoá thu hồi |
+| `vault.js`, `archive.js` | mã hoá, tin lưu trên đĩa |
 | `schedules.js` | lịch gửi tin |
 | `setup.js`, `agents.js` | cài đặt, tự chạy, nối các ứng dụng AI |
 | `embed.js` | nhúng vào ứng dụng Node.js đã có sẵn phiên zca-js |
@@ -218,12 +245,12 @@ codex mcp add zalo --url http://127.0.0.1:4930/mcp --bearer-token-env-var LP_ZAL
 
 | Phần | Dùng | Ghi chú |
 |---|---|---|
-| Nền | Node.js 22+, JavaScript (ES modules) | không có bước build |
+| Nền | Node.js 24 LTS (nhận cả 22 và 26 đã vá), JavaScript (ES modules) | không có bước build |
 | Zalo | [zca-js](https://github.com/RFS-ADRENO/zca-js) 2.4.0 | API không chính thức, giấy phép MIT |
 | MCP | [@modelcontextprotocol/sdk](https://github.com/modelcontextprotocol/typescript-sdk) 1.32.3 | stdio và Streamable HTTP; hộp hỏi dùng *elicitation* |
 | REST | `node:http`, OpenAPI 3.1 | không dùng framework |
 | Trang quản lý | một tệp HTML | không tải gì từ bên ngoài |
-| Lưu trữ | tệp JSON trong `~/.lp-zalo-mcp` | không cần cơ sở dữ liệu; khoá tạo bằng `key add` chỉ lưu mã băm SHA-256 |
+| Lưu trữ | `node:sqlite` và tệp JSON trong `~/.lp-zalo-mcp` | có sẵn trong Node, không cài thêm; khoá tạo bằng `key add` chỉ lưu mã băm SHA-256 |
 | Kiểm thử | `node --test` | không cần tài khoản Zalo thật |
 
 Chỉ có hai phụ thuộc trực tiếp là zca-js và MCP SDK. Phiên bản của mọi thư viện được khoá trong `npm-shrinkwrap.json`.
@@ -232,11 +259,12 @@ Chỉ có hai phụ thuộc trực tiếp là zca-js và MCP SDK. Phiên bản c
 
 `lp-zalo-mcp open` mở trang này. Trang chỉ vào được từ chính máy đó.
 
-![Trang quản lý: tài khoản, quyền gửi, ứng dụng AI, lịch nhắc](docs/trang-quan-ly.png)
+![Trang quản lý: tài khoản, tin đã lưu, quyền gửi, ứng dụng AI, lịch nhắc](docs/trang-quan-ly.png)
 
 | Phần | Làm được |
 |---|---|
-| Tài khoản | quét QR để đăng nhập, xem đang dùng tài khoản nào, đăng xuất |
+| Tài khoản | quét QR để đăng nhập, xem đang dùng tài khoản nào, đăng xuất (có thể kèm xoá sạch) |
+| Tin đã lưu | đang lưu bao nhiêu tin, từ ngày nào; lấy tin cũ từ điện thoại; tắt và xoá |
 | Quyền gửi | chọn nhóm hoặc người mà agent được gửi vào; bỏ quyền có hiệu lực ngay |
 | Ứng dụng AI | ứng dụng nào đã nối, skill mới hay cũ; nối, gỡ, cập nhật skill |
 | Lịch nhắc | lịch đang chạy, lượt kế, kết quả lượt trước; xoá lịch |
@@ -249,9 +277,10 @@ Chỉ có hai phụ thuộc trực tiếp là zca-js và MCP SDK. Phiên bản c
 | Mở trang quản lý | `lp-zalo-mcp open` | trong trình duyệt của máy đó |
 | Cập nhật | `npm install -g <địa chỉ bản mới>`, rồi `lp-zalo-mcp setup` | giữ nguyên phiên, quyền gửi, lịch; skill được chép lại |
 | Khoá hết hạn (365 ngày) | `lp-zalo-mcp setup` | không phải quét lại QR |
-| Đăng xuất, đổi tài khoản | `lp-zalo-mcp logout` (hoặc nút trên trang), rồi `login` | Zalo huỷ phiên; phiên, sổ tin và lịch nhắc trên máy bị xoá. Lần quét mới chỉ xem được tin từ lúc quét |
+| Đăng xuất, đổi tài khoản | `lp-zalo-mcp logout` (hoặc nút trên trang), rồi `login` | Zalo huỷ phiên; phiên và lịch nhắc trên máy bị xoá. Tin đã lưu vẫn còn, mã hoá, đăng nhập lại đúng tài khoản đó mới xem được |
+| Đăng xuất và xoá sạch | `lp-zalo-mcp logout --purge` (hoặc đánh dấu **Xoá sạch dữ liệu** khi bấm Đăng xuất) | mất thêm tin đã lưu của mọi tài khoản từng ghép, quyền gửi, sổ kiểm, khoá mã hoá. Không lấy lại được; tin trên điện thoại vẫn còn |
 | Ngừng dùng, giữ phiên | `lp-zalo-mcp uninstall` | dừng cổng, gỡ khỏi mọi ứng dụng; cài lại không phải quét QR |
-| Bỏ hẳn | `lp-zalo-mcp uninstall --logout`, rồi `npm uninstall -g lp-zalo-mcp` | xoá thêm thư mục `~/.lp-zalo-mcp` và các thư mục skill nếu muốn |
+| Bỏ hẳn | `lp-zalo-mcp uninstall --purge`, rồi `npm uninstall -g lp-zalo-mcp` | xoá thêm thư mục `~/.lp-zalo-mcp` và các thư mục skill nếu muốn |
 | Mất máy | đăng xuất phiên web trong Zalo trên điện thoại | phiên trên máy đó hết dùng được |
 
 Địa chỉ của từng bản nằm ở trang [Tags](https://github.com/Long0308/lp-zalo-mcp/tags): bản `vX.Y.Z` là `https://github.com/Long0308/lp-zalo-mcp/archive/refs/tags/vX.Y.Z.tar.gz`. Gói này không có trên npm; gói trùng tên ở nơi khác không phải của dự án này.
@@ -271,7 +300,7 @@ lp-zalo-mcp key revoke <id>
 
 | Mức | Làm được |
 |---|---|
-| `read` (48 hàm) | đọc tin, tin cũ của nhóm, thành viên, bạn bè, bình chọn, tệp, ghi chú, cài đặt |
+| `read` (49 hàm) | đọc và tìm tin, tin cũ của nhóm, thành viên, bạn bè, bình chọn, tệp, ghi chú, cài đặt |
 | `send` (43) | gửi tin, tệp, video, thoại, cảm xúc, bình chọn; đặt lịch gửi và nhắc hẹn; thu hồi tin của mình; ghim, tắt thông báo, lưu trữ, gắn nhãn; xem trước và kiểm link |
 | `admin` (51) | thêm hoặc mời người ra, cài đặt nhóm, link mời, chặn, kết bạn, hồ sơ, trả lời tự động, cửa hàng, tìm theo số điện thoại, xem thiết bị và sổ kiểm |
 | `danger` (11) | việc **không hoàn tác được**: giải tán, rời, chuyển trưởng nhóm, nâng thành cộng đồng, huỷ kết bạn, xoá hội thoại, xoá tin thành viên cho cả nhóm, đặt tin tự xoá, xoá danh mục, sản phẩm, ảnh đại diện |
@@ -310,11 +339,11 @@ Lệnh đầu để xem trước. `expectedCount` là số tin vừa thấy: kh�
 
 ## Giới hạn
 
-- Tin nhắn cổng nhận được giữ trong bộ nhớ, tối đa 500 tin mỗi hội thoại. Mỗi lần nối lại, bản cài độc lập xin Zalo gửi lại tin gần đây, nên khởi động lại không mất sổ. Zalo chỉ cho một thiết bị xem tin từ **lần đăng nhập đầu tiên trên thiết bị đó**: ghép QR xong thì chưa có tin cũ, cả nhóm lẫn chat riêng. Trích dẫn, thả cảm xúc và chuyển tiếp chỉ làm được với tin cổng đã thấy. Với nhóm, `list_group_history` lấy được tin cũ từ máy chủ Zalo và đưa vào sổ này. Chat riêng không có hàm tương tự. Riêng khoá thu hồi của tin mình gửi được giữ 30 ngày trong `sent.jsonl`, không kèm nội dung, nên khởi động lại vẫn thu hồi được.
+- Bản nhúng (`embed.js`) chỉ giữ tin trong bộ nhớ, tối đa 500 tin mỗi hội thoại. Bản cài độc lập lưu xuống đĩa, xem [Tin đã lưu và mã hoá](#tin-đã-lưu-và-mã-hoá). Zalo chỉ cho một thiết bị xem tin từ **lần đăng nhập đầu tiên trên thiết bị đó**: ghép QR xong thì chưa có tin cũ, trừ khi lấy từ điện thoại. Trích dẫn, thả cảm xúc và chuyển tiếp chỉ làm được với tin cổng đã thấy. Với nhóm, `list_group_history` lấy được tin cũ từ máy chủ Zalo và đưa vào sổ này. Chat riêng thì chỉ có đường lấy từ điện thoại. Riêng khoá thu hồi của tin mình gửi được giữ 30 ngày trong `sent.jsonl`, không kèm nội dung, nên khởi động lại vẫn thu hồi được.
 - Lệnh ghi chạy lần lượt, cách nhau 1–3 giây, tối đa 15 lệnh mỗi phút và 5 lệnh chờ.
 - Gửi tệp: tối đa 25 MB, bằng base64 hoặc đặt sẵn trong thư mục `outbox`. Cổng không nhận đường dẫn tuỳ ý.
 - Số điện thoại không được trả ra, kể cả khi tìm người theo số.
-- Cố ý không có: lấy cookie, đăng xuất qua khoá của agent, gọi API tuỳ ý, tài khoản và thẻ ngân hàng, mã PIN chat ẩn, đồng bộ lịch sử qua điện thoại. `test/more.test.js` ghi đủ danh sách hàm zca-js không bọc kèm lý do.
+- Cố ý không có: lấy cookie, đăng xuất qua khoá của agent, gọi API tuỳ ý, tài khoản và thẻ ngân hàng, mã PIN chat ẩn. `test/more.test.js` ghi đủ danh sách hàm zca-js không bọc kèm lý do.
 
 ## An toàn
 
@@ -330,11 +359,13 @@ Cổng chỉ nghe ở `127.0.0.1`, nên máy khác trong mạng không vào đư
 | Chương trình khác xem dòng lệnh mở trình duyệt | chỉ thấy mã mở trang, dùng một lần, hết hạn sau 60 giây; không thấy khoá chủ |
 | Đọc tệp khoá | chỉ tài khoản Windows, macOS hoặc Linux của bạn và quản trị viên của máy |
 
+**Node.js và thư viện.** Cổng từ chối chạy trên Node.js còn các lỗ hổng công bố [ngày 9](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases) và [ngày 17/12/2026](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability). Lỗi thứ hai (`JSON.parse`, mức nghiêm trọng, Node.js 26 trước 26.15.1) cho phép người gửi dữ liệu chạy mã trên máy nhận. Thư viện được ghim đúng phiên bản kèm mã băm trong `npm-shrinkwrap.json`, nên một bản độc mới đẩy lên npm không tự lọt vào; không thư viện nào chạy mã lúc cài. Tự kiểm trong thư mục mã nguồn: `npm ci --ignore-scripts`, rồi `npm audit` và `npm audit signatures`.
+
 Ba điều cổng **không** chặn được:
 
 - **Tin agent đọc sẽ đi tới nhà cung cấp AI** của ứng dụng đó (Anthropic, OpenAI, Google…), như mọi thứ khác bạn đưa cho nó xem. Cổng chỉ nói chuyện với Zalo, không gửi tin đi đâu khác.
 - **Chương trình chạy dưới tài khoản máy của bạn** đọc được thư mục `~/.lp-zalo-mcp`, kể cả khoá chủ và phiên Zalo. Agent có quyền chạy lệnh cũng vậy, nên quyền gửi là rào chống nhầm, không phải tường chống phần mềm độc hại.
-- **Ai có `session.json` là vào được tài khoản Zalo.** Đừng chép, gửi hay sao lưu tệp này lên mạng. Nghi bị lộ thì `lp-zalo-mcp logout` hoặc đăng xuất phiên web trên điện thoại.
+- **Thư mục `~/.lp-zalo-mcp` giữ quyền vào tài khoản Zalo.** Phiên đã mã hoá, nhưng trên Linux khoá nằm cùng thư mục, và `owner.key` điều khiển được cổng. Đừng chép, gửi hay sao lưu thư mục này lên mạng. Nghi bị lộ thì `lp-zalo-mcp logout` hoặc đăng xuất phiên web trên điện thoại.
 
 Lệnh ghi được lưu ở `audit.jsonl`, không kèm nội dung tin. Lịch nhắc thì phải giữ nội dung, ở `schedules.json`.
 

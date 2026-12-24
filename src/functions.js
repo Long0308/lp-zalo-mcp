@@ -27,7 +27,7 @@ function toMs(name, v, end = false) {
   return t;
 }
 
-// Tin của chính tài khoản này trong khoảng thời gian. Lọc theo chữ chỉ được với tin còn trong bộ nhớ.
+// Tin của chính tài khoản này trong khoảng thời gian. Lọc theo chữ chỉ được với tin sổ còn giữ nội dung.
 function sentInRange(ctx, a) {
   const from = toMs("from", a.from), to = toMs("to", a.to, true);
   if (from > to) throw new HttpError(400, "invalid_argument", "from phải trước to");
@@ -37,6 +37,7 @@ function sentInRange(ctx, a) {
     .filter((r) => !q || r.text?.toLowerCase().includes(q));
 }
 const MAX_RECALL = 20;
+const between = (a) => ({ from: a.from && toMs("from", a.from), to: a.to && toMs("to", a.to, true) });
 const range = { from: isoTime("Từ lúc, vd 2026-12-24T15:40 (giờ Việt Nam)"), to: isoTime("Đến hết lúc, vd 2026-12-24T16:00"), q: str("Chỉ lấy tin có chữ này") };
 
 // zca-js gửi ĐỦ các cờ này mỗi lần, cờ nào thiếu thành 0 (tắt) ⇒ phải đọc cài đặt hiện tại rồi ghép thay đổi lên.
@@ -73,15 +74,22 @@ export const FUNCTIONS = [
     params: { userId }, run: async (ctx, a) => ok(await ctx.api.acceptFriendRequest(a.userId)) },
 
   // ── Tin nhắn ──────────────────────────────────────────────────────────
-  { name: "list_threads", level: "read", method: "GET", path: "/v1/threads", summary: "Các hội thoại cổng đã thấy tin", params: { limit },
+  { name: "list_threads", level: "read", method: "GET", path: "/v1/threads", summary: "Các hội thoại đã có tin, mới nhất trước", params: { limit },
     run: async (ctx, a) => ({ items: ctx.store.threads(a.limit, ctx.allowedThreads) }) },
   { name: "list_messages", level: "read", method: "GET", path: "/v1/threads/{threadId}/messages",
-    summary: "Tin nhắn cổng đã nhận trong một hội thoại, mới nhất trước", params: { threadId, ...query },
-    run: async (ctx, a) => ({ items: ctx.store.messages(a.threadId, a) }) },
+    summary: "Tin của một nhóm hoặc chat riêng, mới nhất trước. Lọc theo chữ và khoảng thời gian", params: { threadId, ...query, from: range.from, to: range.to },
+    run: async (ctx, a) => ({ items: await ctx.addNames(await ctx.store.messages(a.threadId, { ...a, ...between(a) })) }) },
+  { name: "search_messages", level: "read", method: "GET", path: "/v1/messages",
+    summary: "Tìm tin trong mọi hội thoại, mới nhất trước. Gõ không dấu cũng ra tin có dấu",
+    params: { q: str("Các chữ cần có trong tin"), threadId: { ...threadId, description: "Chỉ tìm trong hội thoại này" }, senderId: { ...userId, description: "Chỉ tin của người này" }, from: range.from, to: range.to, limit }, required: ["q"],
+    run: async (ctx, a) => {
+      const r = await ctx.store.search({ ...a, ...between(a), threads: a.threadId ? [a.threadId] : ctx.allowedThreads });
+      return { items: await ctx.addNames(r.items), more: r.more };
+    } },
   { name: "list_attachments", level: "read", method: "GET", path: "/v1/threads/{threadId}/attachments",
     summary: "Tệp, ảnh và link trong một hội thoại",
     params: { threadId, kind: { type: "string", enum: ["file", "image", "link"], description: "Chỉ lấy một loại" }, ...query },
-    run: async (ctx, a) => ({ items: ctx.store.attachments(a.threadId, a) }) },
+    run: async (ctx, a) => ({ items: await ctx.store.attachments(a.threadId, a) }) },
   { name: "send_message", level: "send", method: "POST", path: "/v1/threads/{threadId}/messages",
     summary: "Gửi tin chữ, có thể nhắc tên và trích dẫn", params: { threadId, threadType, ...messageBody }, required: ["text"],
     run: (ctx, a) => sendText(ctx, a.threadId, kindOf(a.threadType), a) },
@@ -159,7 +167,7 @@ export const FUNCTIONS = [
   // ── My Documents (của tài khoản đang ghép) ────────────────────────────
   { name: "list_documents", level: "read", method: "GET", path: "/v1/documents", summary: "Tệp, ảnh, link trong My Documents", wide: true,
     params: { kind: { type: "string", enum: ["file", "image", "link"], description: "Chỉ lấy một loại" }, ...query },
-    run: async (ctx, a) => ({ items: ctx.store.attachments(documentsId(ctx), a) }) },
+    run: async (ctx, a) => ({ items: await ctx.store.attachments(documentsId(ctx), a) }) },
   { name: "add_document_note", level: "send", method: "POST", path: "/v1/documents/messages", summary: "Lưu chữ hoặc link vào My Documents", wide: true,
     params: { text: messageBody.text }, required: ["text"], run: (ctx, a) => sendText(ctx, documentsId(ctx), ThreadType.User, a) },
   { name: "add_document_files", level: "send", method: "POST", path: "/v1/documents/files", summary: "Lưu tệp vào My Documents", wide: true,

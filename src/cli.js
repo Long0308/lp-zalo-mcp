@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { nodeProblem } from "./node-version.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,27 +7,47 @@ import { parseArgs } from "node:util";
 
 import { Keys } from "./keys.js";
 import { Agents } from "./agents.js";
-import { loadConfig, logout, open, openManager, setup, status, uninstall } from "./setup.js";
+import { configFile, history, loadConfig, logout, open, openManager, setup, status, sync, uninstall } from "./setup.js";
 
 const HELP = `lp-zalo-mcp <lệnh>
   setup [--port n] [--mcp-name zalo] [--no-clients] [--no-browser]
                                              cài cho người dùng này: tự chạy cùng máy, nối mọi ứng dụng AI tìm thấy (chỉ đọc), mở trang quét QR
   open | login                               mở trang quản lý: quét QR, đăng xuất, quyền gửi, ứng dụng đã nối, lịch nhắc
-  status | logout                            xem tình trạng | đăng xuất khỏi Zalo và xoá phiên
-  uninstall [--logout]                       dừng cổng, bỏ tự chạy, gỡ khỏi agent; thêm --logout để đăng xuất luôn
+  status                                     xem tình trạng
+  sync [--days 30]                           lấy tin cũ từ điện thoại, phải bấm đồng ý trên điện thoại
+  history [on|off] [--days 365]              tin lưu trên máy: xem, đổi số ngày giữ, tắt và xoá
+  logout [--purge]                           đăng xuất khỏi Zalo và xoá phiên; --purge xoá sạch cả tin đã lưu, nhật ký, khoá mã hoá
+  uninstall [--logout] [--purge]             dừng cổng, bỏ tự chạy, gỡ khỏi agent; thêm --logout hoặc --purge để đăng xuất luôn
   start [--port 4930] [--host 127.0.0.1]     chạy cổng REST + MCP; lần đầu in địa chỉ ghép QR (setup đã tự làm)
   mcp                                        MCP qua stdio, nối tới cổng đang chạy (LP_ZALO_URL, LP_ZALO_KEY hoặc LP_ZALO_KEY_FILE; bỏ trống thì dùng của setup)
   key add --name <tên> --level read[,send,admin,danger,owner] [--threads id,id] [--days n]
   key list | key revoke <id>
+  --help | --version
 Dữ liệu: LP_ZALO_HOME (mặc định ~/.lp-zalo-mcp)
+LP_ZALO_TOOLS=all: lệnh mcp đưa mỗi hàm một công cụ riêng, thay vì gom nhóm
 Vào qua tên máy (vd Tailscale): khai tên đó trong LP_ZALO_HOSTS, cách nhau dấu phẩy`;
 
-const { values: opt, positionals: [cmd, sub, arg] } = parseArgs({ allowPositionals: true, options: {
-  port: { type: "string" }, "mcp-name": { type: "string" }, "no-clients": { type: "boolean" }, "no-browser": { type: "boolean" }, log: { type: "boolean" }, logout: { type: "boolean" }, host: { type: "string", default: "127.0.0.1" }, name: { type: "string" },
-  level: { type: "string" }, threads: { type: "string" }, days: { type: "string" } } });
+const options = {
+  help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
+  port: { type: "string" }, "mcp-name": { type: "string" }, "no-clients": { type: "boolean" }, "no-browser": { type: "boolean" }, log: { type: "boolean" }, logout: { type: "boolean" }, purge: { type: "boolean" }, host: { type: "string", default: "127.0.0.1" }, name: { type: "string" },
+  level: { type: "string" }, threads: { type: "string" }, days: { type: "string" }  };
+let parsed;
+try { parsed = parseArgs({ allowPositionals: true, options }); } catch (e) {
+  console.error(`lp-zalo-mcp: ${e.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? "không có tuỳ chọn này" : "tuỳ chọn sai cách viết"} (${process.argv.slice(2).find((x) => x.startsWith("-")) ?? ""}). Xem: lp-zalo-mcp --help`);
+  process.exit(1);
+}
+const { values: opt, positionals: [cmd, sub, arg] } = parsed;
+if (opt.version) { console.log(JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); process.exit(0); }
+if (opt.help) { console.log(HELP); process.exit(0); }
 const home = process.env.LP_ZALO_HOME || path.join(os.homedir(), ".lp-zalo-mcp");
 
+function needNode() {
+  const bad = nodeProblem(process.versions.node);
+  if (bad) throw new Error(bad);
+}
+
 async function start() {
+  needNode();
   const port = Number(opt.port ?? loadConfig(home).port ?? 4930);
   if (opt.log) { // chạy ngầm: không có cửa sổ để xem lỗi
     const file = path.join(home, "gateway.log");
@@ -34,9 +55,12 @@ async function start() {
     console.log = console.error = (...a) => fs.appendFileSync(file, `${new Date().toISOString()} ${a.join(" ")}\n`, { mode: 0o600 });
     process.on("uncaughtException", (e) => { console.error(e?.stack ?? e); process.exit(1); });
   }
-  const [{ Core }, { createServer }, { Session }] = await Promise.all([import("./core.js"), import("./server.js"), import("./session.js")]);
+  const [{ Core }, { createServer }, { Session }, { Vault }, { Archive }] = await Promise.all([import("./core.js"), import("./server.js"), import("./session.js"), import("./vault.js"), import("./archive.js")]);
   const keys = new Keys(home);
-  const core = new Core({ dataDir: home });
+  const vault = new Vault(home);
+  const archive = new Archive({ dir: home, vault, load: () => loadConfig(home).history,
+    save: (h) => fs.writeFileSync(configFile(home), JSON.stringify({ ...loadConfig(home), history: h }), { mode: 0o600 }) });
+  const core = new Core({ dataDir: home, vault, archive });
   const session = new Session(core);
   const ownerFile = path.join(home, "owner.key");
   if (!keys.list().some((k) => k.levels.includes("owner"))) {
@@ -57,6 +81,7 @@ async function start() {
 }
 
 async function mcp() {
+  needNode();
   const url = (process.env.LP_ZALO_URL || `http://127.0.0.1:${loadConfig(home).port ?? 4930}`).replace(/\/$/, "");
   const keyFile = process.env.LP_ZALO_KEY_FILE || path.join(home, "read.key");
   const key = process.env.LP_ZALO_KEY || (fs.existsSync(keyFile) && fs.readFileSync(keyFile, "utf8").trim());
@@ -104,7 +129,7 @@ async function mcp() {
       const g = await rest("GET", `/v1/groups/${segment("groupId", id)}`).catch(() => null);
       return g?.name ? { name: g.name, members: g.totalMember } : { name: (await rest("GET", `/v1/users/${segment("userId", id)}`)).displayName };
     },
-    ...(local && { keyId, overview: () => byOwner("GET", "/v1/overview"), signOut: () => byOwner("DELETE", "/v1/session"),
+    ...(local && { keyId, overview: () => byOwner("GET", "/v1/overview"), signOut: (purge) => byOwner("DELETE", `/v1/session${purge ? "?purge=true" : ""}`), sync: (days) => byOwner("POST", "/v1/session/sync", { days }),
     setThreads: (id, threads) => byOwner("PUT", `/v1/keys/${id}/send-threads`, { threads }),
     openPage: () => openManager(home),
     askPage: async (text, signal) => {
@@ -123,11 +148,11 @@ async function mcp() {
   };
   const refresh = async () => {
     const now = await rest("GET", "/v1/functions").catch(() => null);
-    if (!now || now.items.length === items.length) return;
+    if (!now || now.items.map((f) => f.name).join() === items.map((f) => f.name).join()) return;
     items = now.items;
     await server.sendToolListChanged().catch(() => {});
   };
-  const server = createMcpServer({ list: () => items, call, pairing, host, changed: refresh });
+  const server = createMcpServer({ allTools: process.env.LP_ZALO_TOOLS === "all", list: () => items, call, pairing, host, changed: refresh });
   await server.connect(new StdioServerTransport());
   // Chủ vừa cấp hoặc bỏ quyền gửi trên trang quản lý: báo agent nạp lại danh sách, khỏi mở lại ứng dụng.
   setInterval(refresh, 10_000).unref();
@@ -147,9 +172,10 @@ function key() {
 }
 
 try {
-  await ({ start, mcp, key, status: () => status({ home }), open: () => open({ home }), login: () => open({ home }), pair: () => open({ home }), logout: () => logout({ home }),
-    setup: () => setup({ home, port: opt.port, name: opt["mcp-name"], clients: !opt["no-clients"], browser: !opt["no-browser"] }),
-    uninstall: () => uninstall({ home, signOut: opt.logout }) }[cmd] ?? (() => console.log(HELP)))();
+  await ({ start, mcp, key, status: () => status({ home }), open: () => open({ home }), login: () => open({ home }), pair: () => open({ home }), logout: () => logout({ home, purge: opt.purge }),
+    sync: () => sync({ home, days: opt.days }), history: () => history({ home, to: sub, days: opt.days }),
+    setup: () => needNode() ?? setup({ home, port: opt.port, name: opt["mcp-name"], clients: !opt["no-clients"], browser: !opt["no-browser"] }),
+    uninstall: () => uninstall({ home, signOut: opt.logout, purge: opt.purge }) }[cmd] ?? (() => console.log(HELP)))();
 } catch (e) {
   console.error(`lp-zalo-mcp: ${e.message}`);
   process.exitCode = 1;
