@@ -1,6 +1,6 @@
 # NOTICE
 
-lp-zalo-mcp không kèm giấy phép mã nguồn mở. Tệp này ghi giấy phép của các thư viện mà gói dùng. Không liên kết với Zalo hay VNG.
+lp-zalo-mcp dùng giấy phép MIT, xem `LICENSE`. Tệp này ghi giấy phép của các thư viện mà gói dùng. Không liên kết với Zalo hay VNG.
 
 Gói có dùng các thư viện sau, cài qua npm, không sửa mã:
 

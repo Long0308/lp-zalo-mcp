@@ -3,7 +3,7 @@
   "version": "0.10.0",
   "description": "Cổng REST + MCP cho tài khoản Zalo cá nhân: ghép bằng QR, một phiên, nhiều agent dùng chung",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Long0308/lp-zalo-mcp.git"

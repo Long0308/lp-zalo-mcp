@@ -420,8 +420,8 @@ Muốn dùng từ máy khác, đi qua mạng riêng (Tailscale, SSH) và HTTPS, 
 
 ## Quyền sử dụng
 
-Repo này không kèm giấy phép mã nguồn mở. Muốn sao chép, sửa hoặc phát hành lại mã nguồn thì liên hệ tác giả: [mở một issue](https://github.com/Long0308/lp-zalo-mcp/issues). Các thư viện đi kèm có giấy phép riêng, xem `NOTICE.md`.
+Mã nguồn dùng [giấy phép MIT](LICENSE): bạn được dùng, sửa, chia sẻ và bán, miễn là giữ nguyên dòng bản quyền và nội dung giấy phép. Phần mềm được cung cấp nguyên trạng, không kèm bảo hành. Các thư viện đi kèm có giấy phép riêng, xem `NOTICE.md`.
 
-Muốn dùng tên hoặc logo LPOpenBIM trong sản phẩm, tài liệu hay quảng bá của bạn thì cũng phải liên hệ tác giả và được đồng ý trước.
+Giấy phép này không bao gồm tên và logo LPOpenBIM. Muốn dùng chúng trong sản phẩm, tài liệu hay quảng bá của bạn thì [mở một issue](https://github.com/Long0308/lp-zalo-mcp/issues) để hỏi trước.
 
 Dữ liệu của cổng nằm ở `~/.lp-zalo-mcp`, đổi bằng `LP_ZALO_HOME`.
