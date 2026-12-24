@@ -346,4 +346,6 @@ Muốn dùng từ máy khác, đi qua mạng riêng (Tailscale, SSH) và HTTPS, 
 
 ## Giấy phép
 
-MIT, xem `LICENSE`. Giấy phép của các thư viện đi kèm ở `NOTICE.md`. Dữ liệu của cổng nằm ở `~/.lp-zalo-mcp`, đổi bằng `LP_ZALO_HOME`.
+Mã nguồn theo giấy phép MIT, xem `LICENSE`. Giấy phép của các thư viện đi kèm ở `NOTICE.md`. Dữ liệu của cổng nằm ở `~/.lp-zalo-mcp`, đổi bằng `LP_ZALO_HOME`.
+
+Tên và logo LPOpenBIM **không** nằm trong giấy phép MIT. Muốn dùng tên hoặc logo này trong sản phẩm, tài liệu hay quảng bá của bạn thì phải liên hệ tác giả và được đồng ý trước: [mở một issue](https://github.com/Long0308/lp-zalo-mcp/issues). Bản sửa đổi phát hành lại phải thay logo và không được ghi là sản phẩm của LPOpenBIM.

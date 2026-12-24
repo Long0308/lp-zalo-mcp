@@ -61,3 +61,7 @@ SOFTWARE.
 Kiểm từ `npm-shrinkwrap.json` ngày 24/12/2026: MIT 100 gói, ISC 8, BSD-3-Clause 3 (`fast-uri`, `qs`, `tough-cookie`), BSD-2-Clause 1 (`json-schema-typed`), MIT AND Zlib 1 (`pako`), WTFPL OR MIT 1 (`spark-md5`). Không có gói GPL hay gói cấm dùng thương mại.
 
 Không chép mã từ `ardennguyen/zalo-mcp`: gói đó theo CC BY-NC-SA, cấm dùng thương mại.
+
+## Tên và logo LPOpenBIM
+
+Tên và logo LPOpenBIM **không** nằm trong giấy phép MIT. Muốn dùng tên hoặc logo này trong sản phẩm, tài liệu hay quảng bá của bạn thì phải liên hệ tác giả và được đồng ý trước: [mở một issue](https://github.com/Long0308/lp-zalo-mcp/issues). Bản sửa đổi phát hành lại phải thay logo và không được ghi là sản phẩm của LPOpenBIM.
