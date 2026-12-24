@@ -1,0 +1,27 @@
+{
+  "name": "lp-zalo-mcp",
+  "version": "0.5.0",
+  "description": "Cổng REST + MCP cho tài khoản Zalo cá nhân: ghép bằng QR, một phiên, nhiều agent dùng chung",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Long0308/lp-zalo-mcp.git"
+  },
+  "private": true,
+  "bin": {
+    "lp-zalo-mcp": "src/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/cli.js start",
+    "mcp": "node src/cli.js mcp",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.27.1",
+    "zca-js": "2.4.0"
+  }
+}

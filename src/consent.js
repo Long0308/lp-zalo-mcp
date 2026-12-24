@@ -1,0 +1,113 @@
+// Việc của chủ tài khoản mà agent chỉ được XIN: hộp hỏi hiện ngay trong ứng dụng AI, người dùng tự bấm.
+// Câu trả lời đi thẳng từ ứng dụng về đây, agent không trả lời thay được. Ứng dụng không có hộp hỏi thì câu hỏi hiện trên trang quản lý.
+const threadId = { type: "string", pattern: "^\\d{5,25}$", description: "ID nhóm hoặc người, lấy từ list_groups, list_friends" };
+const tool = (name, description, properties = {}, hints = {}) => ({ name, description, inputSchema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false }, annotations: { openWorldHint: false, ...hints } });
+
+export const CONSENT_TOOLS = [
+  tool("allow_sending", "Xin người dùng cho gửi tin, tệp, @nhắc tên, nhắc hẹn, ghi chú, bình chọn và đặt lịch trong một nhóm hoặc chat riêng. Người dùng tự bấm đồng ý. Chỉ gọi khi người dùng muốn gửi vào đó", { threadId }),
+  tool("stop_sending", "Bỏ quyền gửi vào một nhóm hoặc chat riêng. Người dùng được hỏi lại, đồng ý thì có hiệu lực ngay", { threadId }),
+  tool("sign_out", "Xin người dùng cho đăng xuất tài khoản Zalo khỏi máy này. Người dùng tự bấm đồng ý", {}, { destructiveHint: true }),
+  tool("open_manager", "Mở trang quản lý trên máy người dùng: quét QR đăng nhập, đăng xuất, quyền gửi, ứng dụng đã nối, lịch nhắc"),
+];
+
+const fail = (code, message) => Object.assign(new Error(message), { code });
+const cut = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const clean = (s, n = 60) => cut(String(s ?? "").replace(/[\s\p{Cc}\p{Cf}"“”]+/gu, " ").trim(), n); // tên do người khác đặt, đừng để nó giả thành câu hỏi khác
+
+const same = (a, b) => clean(a, 200).normalize("NFKC").toLowerCase() === clean(b, 200).normalize("NFKC").toLowerCase();
+const tail = (id) => `mã …${String(id).slice(-4)}`;
+
+// Ai cũng đặt được tên giống nhau: nói rõ có chỗ trùng tên không, và người kia có phải bạn bè không.
+async function warnings(id, place, host) {
+  const q = `?limit=200&q=${encodeURIComponent(String(place.name).slice(0, 200))}`;
+  const [g, f] = await Promise.all(["groups", "friends"].map((x) => host.get(`/v1/${x}${q}`).catch(() => null)));
+  if (!g || !f) return " Chưa kiểm được có chỗ nào trùng tên không.";
+  const twins = g.items.filter((x) => x.groupId !== id && same(x.name, place.name)).length + f.items.filter((x) => x.userId !== id && same(x.displayName, place.name)).length;
+  return (twins ? ` Chú ý: còn ${twins} nhóm hoặc người khác trùng tên này.` : "") + (place.members || f.items.some((x) => x.userId === id) ? "" : " Người này không thấy trong danh sách bạn bè.");
+}
+
+// host = { get(đường dẫn), where(threadId) } để hỏi trước khi xoá; bản cài trên máy có thêm { keyId, overview(), setThreads(keyId, ids), signOut(), openPage(), askPage(câu hỏi) }.
+// ask(câu hỏi) → "accept" | "decline" | "cancel" | "unsupported" (không có chỗ nào để hỏi) | "failed" (có, nhưng không hiện được)
+export async function runConsent(name, args, host, ask) {
+  if (name === "open_manager") { await host.openPage(); return { message: "Đã mở trang quản lý trong trình duyệt của người dùng." }; }
+  const me = async () => {
+    const o = await host.overview(), k = o.keys.find((x) => x.id === host.keyId);
+    if (!k || k.levels.includes("owner")) throw fail("not_managed", "Khoá của agent này không quản lý được ở đây.");
+    return { o, k, to: k.writeThreads ?? [], free: !k.writeThreads && k.levels.some((l) => ["send", "admin", "danger"].includes(l)) };
+  };
+  const refused = (a) => ({ allowed: false, message: a === "decline" ? "Người dùng không đồng ý. Đừng hỏi lại trừ khi họ yêu cầu." : "Người dùng chưa trả lời. Hỏi họ trước khi thử lại." });
+
+  if (name === "sign_out") {
+    const { o } = await me();
+    if (o.session.state !== "connected") return { message: "Không có tài khoản nào đang đăng nhập." };
+    const a = await ask(`Đăng xuất Zalo của ${clean(o.session.account?.displayName)} khỏi máy này? Mọi lịch nhắc bị xoá. Muốn dùng lại phải quét QR.`);
+    if (a !== "accept") return refused(a);
+    return { signedOut: true, message: (await host.signOut()).note ?? "Đã đăng xuất." };
+  }
+
+  const id = args.threadId;
+  if (typeof id !== "string" || !/^\d{5,25}$/.test(id)) throw fail("invalid_argument", "threadId phải là ID nhóm hoặc người.");
+  const { o, to, free } = await me();
+  if (free) return { message: "Quyền của khoá này cấp bằng dòng lệnh, không đổi ở đây." };
+  if (name === "stop_sending" && !to.includes(id)) return { allowed: false, message: "Chỗ này vốn chưa được gửi." };
+  if (name === "allow_sending" && to.includes(id)) return { allowed: true, message: "Chỗ này đã được gửi từ trước." };
+  const place = await host.where(id);
+  const label = place.members ? `nhóm “${clean(place.name)}” (${place.members} người, ${tail(id)})` : `chat riêng với “${clean(place.name)}” (${tail(id)})`;
+  if (name === "stop_sending") {
+    const a = await ask(`Bỏ quyền gửi vào ${label}? Lịch nhắc ở đó cũng ngừng gửi.`);
+    if (a !== "accept") return { allowed: true, message: refused(a).message };
+    await host.setThreads(host.keyId, (await me()).to.filter((x) => x !== id));
+    return { allowed: false, message: "Đã bỏ quyền gửi. Lịch nhắc ở đó cũng ngừng gửi." };
+  }
+  const a = await ask(`Cho agent gửi vào ${label}? Gồm tin, tệp, @nhắc tên, nhắc hẹn, ghi chú, bình chọn và đặt lịch. Tin đi ra dưới tên ${clean(o.session.account?.displayName) || "tài khoản Zalo của bạn"}. Bỏ quyền lúc nào cũng được.${await warnings(id, place, host)}`);
+  if (a !== "accept") return refused(a);
+  const now = await me(); // người dùng có thể vừa đổi trên trang quản lý trong lúc chờ
+  await host.setThreads(host.keyId, [...new Set([...now.to, id])]);
+  return { allowed: true, message: `Đã được gửi vào ${label}.` };
+}
+
+// ── Thao tác xoá, thu hồi, quản lý: hỏi lại từng lần ─────────────────────
+// Cổng đã đánh dấu bằng tham số confirm. Có hộp hỏi thì câu trả lời của người dùng quyết định, không phải confirm do agent tự điền.
+export const asksFirst = (f) => Object.hasOwn(f?.inputSchema.properties ?? {}, "confirm");
+
+const LABEL = { name: "Tên mới", text: "Nội dung", content: "Nội dung", message: "Lời nhắn", reason: "Lý do", expectedCount: "Số tin", from: "Từ", to: "Đến", q: "Chứa chữ", bio: "Giới thiệu", price: "Giá", description: "Mô tả", link: "Link", phones: "Số điện thoại" };
+const SKIP = new Set(["confirm", "threadId", "groupId", "threadType", "expectedName", "silent"]);
+
+// Nói bằng tên và nội dung thật lấy từ cổng, không dùng lời kể của agent.
+export async function question(f, args, host) {
+  const get = (p) => host.get(p).catch(() => null);
+  const lines = [], id = args.threadId ?? args.groupId;
+  if (id) {
+    const p = await host.where(id).catch(() => null);
+    lines.push(`Nơi: ${!p ? id : `${p.members ? "nhóm" : "chat riêng với"} “${clean(p.name)}” (${tail(id)})`}`);
+  }
+  const people = [args.userId, ...(args.memberIds ?? []), ...(args.userIds ?? [])].filter(Boolean);
+  if (people.length) {
+    const names = await Promise.all(people.slice(0, 5).map(async (u) => clean((await get(`/v1/users/${encodeURIComponent(u)}`))?.displayName) || u));
+    lines.push(`Người: ${names.join(", ")}${people.length > 5 ? ` và ${people.length - 5} người nữa` : ""}`);
+  }
+  const t = encodeURIComponent(id ?? ""), type = args.threadType ? `&threadType=${encodeURIComponent(args.threadType)}` : "";
+  const what = { msgId: [`/v1/threads/${t}/messages?limit=100`, "msgId", (m) => m.text || m.attachment?.name || "tin không có chữ", "Tin"],
+    reminderId: [`/v1/threads/${t}/reminders?limit=50${type}`, "id", (r) => r.params?.title ?? r.title, "Nhắc hẹn"],
+    scheduleId: ["/v1/schedules", "id", (s) => s.text, "Lịch"] };
+  if (f.name === "recall_messages") { // cho xem chính những tin sắp mất
+    const list = await get(`/v1/threads/${t}/sent-messages?${new URLSearchParams(["from", "to", "q"].filter((k) => args[k] !== undefined).map((k) => [k, String(args[k])]))}`);
+    lines.push(list?.total === 0 ? "Không có tin nào trong khoảng này." : list ? `${list.total} tin đang có trong khoảng này: ${list.items.slice(0, 5).map((m) => `“${clean(m.text) || "không xem được nội dung ở đây"}”`).join(", ")}${list.total > 5 ? ` và ${list.total - 5} tin nữa` : ""}` : "Không xem trước được các tin này.");
+  }
+  for (const [k, v] of Object.entries(args)) {
+    if (SKIP.has(k) || people.length && ["userId", "memberIds", "userIds"].includes(k) || v === undefined) continue;
+    if (Object.hasOwn(what, k)) {
+      const [p, key, show, label] = what[k], hit = (await get(p))?.items?.find((x) => String(x[key]) === String(v));
+      lines.push(`${label}: ${hit ? `“${clean(show(hit), 200)}”` : `${clean(v)}, không xem được nội dung ở đây`}`);
+    } else lines.push(`${LABEL[k] ?? k}: ${typeof v === "boolean" ? (v ? "có" : "không") : typeof v === "object" && !Array.isArray(v) ? "(kèm tệp)" : /Time$/.test(k) && typeof v === "number" ? new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : clean(Array.isArray(v) ? (v.every((x) => typeof x !== "object") ? v.join(", ") : `${v.length} mục`) : v, 300)}`);
+  }
+  return [`${f.summary}?`, ...lines].join("\n");
+}
+
+// Trả về tham số để gọi tiếp. Người dùng chưa đồng ý, hoặc hộp hỏi không hiện lên được, thì báo lỗi và không làm gì.
+export async function confirmed(f, args, host, ask) {
+  const a = await ask(await question(f, args, host));
+  if (a === "unsupported") return args; // không có hộp hỏi: cổng vẫn đòi confirm = true sau khi agent hỏi người dùng trong chat
+  if (a === "accept") return { ...args, confirm: true };
+  throw fail("not_confirmed", a === "failed" ? "Hộp hỏi không hiện lên được nên chưa làm gì. Báo người dùng tự làm trong Zalo, hoặc bảo bạn thử lại." : "Người dùng không đồng ý, chưa làm gì. Đừng thử lại trừ khi họ yêu cầu.");
+}
