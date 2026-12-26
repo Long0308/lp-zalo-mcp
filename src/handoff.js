@@ -9,8 +9,8 @@ const line = (o) => `${JSON.stringify({ jsonrpc: "2.0", ...o })}\n`;
 export const versionOnDisk = () => { try { return JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version; } catch { return null; } }; // đang cài dở
 
 // Bật bản mới và chào thay cho ứng dụng, bằng đúng lời chào ứng dụng đã gửi lúc đầu.
-export function startNew(cli, init, wait = 30_000) {
-  const child = spawn(process.execPath, [cli, "mcp"], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+export function startNew(cli, init, wait = 30_000, args = ["mcp"]) {
+  const child = spawn(process.execPath, [cli, ...args], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
   child.stdin.on("error", () => {}); // chết giữa chừng: đã có sự kiện exit
   return new Promise((ok, no) => {
     let got = Buffer.alloc(0);

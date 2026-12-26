@@ -195,6 +195,6 @@ Agent chỉ xin, người dùng tự bấm trong ứng dụng hoặc trên trang
 |---|---|
 | `allow_sending` | Xin người dùng cho gửi tin, tệp, @nhắc tên, nhắc hẹn, ghi chú, bình chọn và đặt lịch trong một nhóm hoặc chat riêng. Người dùng tự bấm đồng ý. Chỉ gọi khi người dùng muốn gửi vào đó |
 | `stop_sending` | Bỏ quyền gửi vào một nhóm hoặc chat riêng, vẫn đọc được. Người dùng được hỏi lại, đồng ý thì có hiệu lực ngay |
-| `sync_history` | Lấy tin cũ từ điện thoại về máy này, gồm mọi nhóm và chat riêng. Chỉ gọi khi người dùng muốn. Họ đồng ý một lần, trên điện thoại. Gọi lại để xem tiến độ |
+| `sync_history` | Lấy tin cũ từ điện thoại về máy này, gồm mọi nhóm và chat riêng. Chỉ gọi khi người dùng muốn. Họ được hỏi ở máy tính trước, đồng ý thì Zalo hỏi tiếp trên điện thoại. Gọi lại để xem tiến độ |
 | `sign_out` | Xin người dùng cho đăng xuất tài khoản Zalo khỏi máy này. Người dùng tự bấm đồng ý |
 | `open_manager` | Mở trang quản lý trên máy người dùng: quét QR đăng nhập, đăng xuất, xem và bỏ quyền đọc, quyền gửi, ứng dụng đã nối, lịch nhắc |

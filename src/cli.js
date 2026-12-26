@@ -3,17 +3,19 @@ import { nodeProblem } from "./node-version.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { Keys } from "./keys.js";
-import { Agents } from "./agents.js";
-import { configFile, history, loadConfig, logout, open, openManager, setup, status, sync, uninstall } from "./setup.js";
+import { accountDir, accountIds, loadConfig } from "./places.js";
+import { account, history, logout, open, openManager, setup, status, sync, uninstall } from "./setup.js";
 
 const HELP = `lp-zalo-mcp <lệnh>
   setup [--port n] [--mcp-name zalo] [--no-clients] [--no-browser]
                                              cài cho người dùng này: tự chạy cùng máy, nối mọi ứng dụng AI tìm thấy (chỉ đọc), mở trang quét QR
   open | login                               mở trang quản lý: quét QR, đăng xuất, quyền đọc và gửi, ứng dụng đã nối, lịch nhắc
+  account [list | add <tên> | remove <mã>]   nhiều tài khoản Zalo trên cùng máy; remove đăng xuất và xoá dữ liệu của tài khoản đó
   status                                     xem tình trạng
   sync [--days 30]                           lấy tin cũ từ điện thoại, phải bấm đồng ý trên điện thoại
   history [on|off] [--days 365]              tin lưu trên máy: xem, đổi số ngày giữ, tắt và xoá
@@ -24,6 +26,7 @@ const HELP = `lp-zalo-mcp <lệnh>
   mcp                                        MCP qua stdio, nối tới cổng đang chạy (LP_ZALO_URL, LP_ZALO_KEY hoặc LP_ZALO_KEY_FILE; bỏ trống thì dùng của setup)
   key add --name <tên> --level read[,send,admin,danger,owner] [--threads id,id] [--days n]
   key list | key revoke <id>
+  --account <mã>                             dùng với mcp, key, logout: làm việc với tài khoản thêm thay cho tài khoản chính
   --help | --version
 Dữ liệu: LP_ZALO_HOME (mặc định ~/.lp-zalo-mcp)
 LP_ZALO_TOOLS=all: lệnh mcp đưa mỗi hàm một công cụ riêng, thay vì gom nhóm
@@ -32,7 +35,7 @@ Vào qua tên máy (vd Tailscale): khai tên đó trong LP_ZALO_HOSTS, cách nha
 const options = {
   help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
   port: { type: "string" }, "mcp-name": { type: "string" }, "no-clients": { type: "boolean" }, "no-browser": { type: "boolean" }, log: { type: "boolean" }, check: { type: "boolean" }, page: { type: "boolean" }, "after-update": { type: "boolean" }, logout: { type: "boolean" }, purge: { type: "boolean" }, host: { type: "string", default: "127.0.0.1" }, name: { type: "string" },
-  level: { type: "string" }, threads: { type: "string" }, days: { type: "string" }  };
+  account: { type: "string", default: "" }, level: { type: "string" }, threads: { type: "string" }, days: { type: "string" }  };
 let parsed;
 try { parsed = parseArgs({ allowPositionals: true, options }); } catch (e) {
   console.error(`lp-zalo-mcp: ${e.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? "không có tuỳ chọn này" : "tuỳ chọn sai cách viết"} (${process.argv.slice(2).find((x) => x.startsWith("-")) ?? ""}). Xem: lp-zalo-mcp --help`);
@@ -41,6 +44,10 @@ try { parsed = parseArgs({ allowPositionals: true, options }); } catch (e) {
 const { values: opt, positionals: [cmd, sub, arg] } = parsed;
 if (opt.version) { console.log(JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); process.exit(0); }
 if (opt.help) { console.log(HELP); process.exit(0); }
+if (opt.account && !["mcp", "key", "logout"].includes(cmd)) { // làm lơ thì lệnh sẽ đụng nhầm tài khoản chính
+  console.error(`lp-zalo-mcp: lệnh "${cmd ?? ""}" không nhận --account. Chọn tài khoản trên trang quản lý: lp-zalo-mcp open`);
+  process.exit(1);
+}
 const home = process.env.LP_ZALO_HOME || path.join(os.homedir(), ".lp-zalo-mcp");
 
 function needNode() {
@@ -62,21 +69,15 @@ async function start() {
     process.on("uncaughtException", (e) => { console.error(e?.stack ?? e); process.exit(1); });
   }
   (await import("./sync-fix.js")).fixSync(); // trước khi nạp zca-js
-  const [{ Core }, { createServer }, { Session }, { Vault }, { Archive }, { Updater }, { VERSION }] = await Promise.all([import("./core.js"), import("./server.js"), import("./session.js"), import("./vault.js"), import("./archive.js"), import("./update.js"), import("./common.js")]);
-  const keys = new Keys(home);
-  const vault = new Vault(home);
-  const archive = new Archive({ dir: home, vault, load: () => loadConfig(home).history,
-    save: (h) => fs.writeFileSync(configFile(home), JSON.stringify({ ...loadConfig(home), history: h }), { mode: 0o600 }) });
-  const core = new Core({ dataDir: home, vault, archive });
-  const session = new Session(core);
+  const [{ Accounts }, { createServer }, { Remotes }, { Updater }, { VERSION }] = await Promise.all([import("./accounts.js"), import("./server.js"), import("./remotes.js"), import("./update.js"), import("./common.js")]);
+  const accounts = new Accounts({ home }), { keys } = accounts.get("");
   const ownerFile = path.join(home, "owner.key");
   if (!keys.list().some((k) => k.levels.includes("owner"))) {
     fs.writeFileSync(ownerFile, keys.add({ name: "chủ máy", levels: ["owner", "read"] }).secret, { mode: 0o600 });
   }
   // Đang ghép QR, đang lấy tin từ điện thoại hay đang có việc dở thì chưa cập nhật.
-  const updater = new Updater({ home, version: VERSION, quiet: () => ["connected", "unpaired", "expired", "displaced"].includes(session.state) && session.sync?.state !== "running" && !server.busy });
-  const server = createServer({ core, keys, session, updater, hosts: (process.env.LP_ZALO_HOSTS || "").split(",").filter(Boolean), stop: () => process.exit(0),
-    agents: new Agents({ home, name: loadConfig(home).name }) });
+  const updater = new Updater({ home, version: VERSION, quiet: () => accounts.all().every(({ session: s }) => ["connected", "unpaired", "expired", "displaced"].includes(s.state) && s.sync?.state !== "running") && !server.busy });
+  const server = createServer({ accounts, updater, remotes: new Remotes(), hosts: (process.env.LP_ZALO_HOSTS || "").split(",").filter(Boolean), stop: () => process.exit(0) });
   server.on("error", (e) => { console.error(`lp-zalo-mcp: ${e.message}`); process.exit(1); }).listen(port, opt.host, async () => {
     const base = `http://${opt.host}:${port}`;
     console.log(`Cổng:  ${base}   REST /v1 · MCP /mcp`);
@@ -84,20 +85,22 @@ async function start() {
     const owner = keys.list().find((k) => k.levels.includes("owner"));
     if (process.stdout.isTTY && !opt.log && owner) console.log(`Ghép:  ${base}/pair#${server.pageCode(owner.id, 600_000)}   (mở một lần, trong 10 phút)`);
     else console.log(`Ghép:  ${base}/pair   (khoá chủ ở ${ownerFile})`);
-    core.startSchedules(keys);
     updater.run();
-    await session.restore();
+    await accounts.start();
   });
 }
 
 async function mcp() {
   needNode();
   const url = (process.env.LP_ZALO_URL || `http://127.0.0.1:${loadConfig(home).port ?? 4930}`).replace(/\/$/, "");
-  const keyFile = process.env.LP_ZALO_KEY_FILE || path.join(home, "read.key");
+  if (opt.account && !process.env.LP_ZALO_URL && !accountIds(home).includes(opt.account)) throw new Error(`Không có tài khoản "${opt.account}" trên máy này. Xem: lp-zalo-mcp account list`);
+  const keyFile = process.env.LP_ZALO_KEY_FILE || path.join(accountDir(home, opt.account), "read.key");
   const key = process.env.LP_ZALO_KEY || (fs.existsSync(keyFile) && fs.readFileSync(keyFile, "utf8").trim());
   if (!key) throw new Error("Thiếu LP_ZALO_KEY (hoặc LP_ZALO_KEY_FILE). Cài cho máy này bằng: lp-zalo-mcp setup");
+  let init = null;
+  const me = randomUUID(); // để trang quản lý phân biệt các ứng dụng đang nối
   const rest = async (method, p, body, as = key) => {
-    const r = await fetch(url + p, { method, headers: { authorization: `Bearer ${as}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body) });
+    const r = await fetch(url + p, { method, headers: { authorization: `Bearer ${as}`, "x-lp-client": `${me};${encodeURIComponent(String(init?.clientInfo?.title ?? init?.clientInfo?.name ?? "").slice(0, 60))}`, ...(opt.account && { "x-lp-account": opt.account }), ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body) });
     const j = await r.json();
     if (!r.ok) throw Object.assign(new Error(j.error?.message ?? `HTTP ${r.status}`), { code: j.error?.code });
     return j;
@@ -116,6 +119,7 @@ async function mcp() {
   }
   let { items, owner } = first;
   const { keyId } = first;
+  let label = first.account?.label ?? null; // có từ hai tài khoản trở lên thì câu hỏi phải nêu tên
   // "..", "." hay chữ trống sẽ biến đường này thành đường khác, tức là gọi hàm khác với hàm vừa hỏi người dùng.
   const segment = (k, v) => {
     if (!["string", "number"].includes(typeof v) || /^\.{0,2}$/.test(String(v))) throw Object.assign(new Error(`${k} thiếu hoặc sai định dạng.`), { code: "invalid_argument" });
@@ -136,6 +140,7 @@ async function mcp() {
   const byOwner = (method, p, body) => rest(method, p, body, fs.readFileSync(ownerFile, "utf8").trim());
   const local = !process.env.LP_ZALO_URL && !process.env.LP_ZALO_KEY && !process.env.LP_ZALO_KEY_FILE && !owner && keyId && fs.existsSync(ownerFile);
   const host = {
+    get account() { return label; },
     get: (p) => rest("GET", p),
     // Chỉ để ghi tên vào câu hỏi cho người dùng: lúc đó agent chưa được đọc nơi này, nên hỏi bằng khoá chủ.
     where: async (id) => {
@@ -148,12 +153,12 @@ async function mcp() {
     ...(local && { keyId, overview: () => byOwner("GET", "/v1/overview"), signOut: (purge) => byOwner("DELETE", `/v1/session${purge ? "?purge=true" : ""}`), sync: (days) => byOwner("POST", "/v1/session/sync", { days }),
     setThreads: (id, threads) => byOwner("PUT", `/v1/keys/${id}/send-threads`, { threads }),
     allowRead: (id, threadId) => byOwner("PUT", `/v1/keys/${id}/read-threads/${segment("threadId", threadId)}`),
-    openPage: () => openManager(home),
+    openPage: () => openManager(home, opt.account),
     askPage: async (text, signal) => {
       let id, watching;
       try {
         ({ id, watching } = await byOwner("POST", "/v1/asks", { text }));
-        if (!watching) await openManager(home);
+        if (!watching) await openManager(home, opt.account);
         for (;;) {
           if (signal?.aborted) return "cancel"; // ứng dụng đã bỏ lượt gọi này
           const { action } = await byOwner("GET", `/v1/asks/${id}`);
@@ -163,13 +168,13 @@ async function mcp() {
       } catch { return "failed"; } finally { if (id) await byOwner("DELETE", `/v1/asks/${id}`).catch(() => {}); }
     } }),
   };
-  let init = null, moving = false, gaveUp = null;
+  let moving = false, gaveUp = null;
   // Cổng và tệp trên đĩa đều đã là bản khác: chuyển sang bản đó. Đang có việc dở thì để lượt sau.
   const upgrade = async (version) => {
     if (!version || version === VERSION || version === gaveUp || moving || server.busy || !init || versionOnDisk() !== version) return;
     moving = true;
     try {
-      const child = await startNew(fileURLToPath(import.meta.url), init);
+      const child = await startNew(fileURLToPath(import.meta.url), init, 30_000, process.argv.slice(2));
       await new Promise((r) => { setImmediate(r); }); // câu trả lời vừa xong đã ra hết
       if (server.busy || transport._readBuffer?._buffer?.length) { child.kill(); return; }
       clearInterval(timer);
@@ -180,6 +185,7 @@ async function mcp() {
   const refresh = async () => {
     const now = await rest("GET", "/v1/functions").catch(() => null);
     upgrade(now?.version);
+    if (now) label = now.account?.label ?? null;
     if (!now || now.items.map((f) => f.name).join() === items.map((f) => f.name).join()) return;
     items = now.items;
     await server.sendToolListChanged().catch(() => {});
@@ -194,7 +200,9 @@ async function mcp() {
 }
 
 function key() {
-  const keys = new Keys(home);
+  if (opt.account && !accountIds(home).includes(opt.account)) throw new Error(`Không có tài khoản "${opt.account}". Xem: lp-zalo-mcp account list`);
+  if (opt.account && opt.level?.split(",").includes("owner")) throw new Error("Mức owner chỉ có ở tài khoản chính.");
+  const keys = new Keys(accountDir(home, opt.account));
   if (sub === "list") return console.table(keys.list().map((k) => ({ ...k, levels: k.levels.join(","), threads: k.threads?.length ?? "tất cả", readThreads: k.readThreads?.length ?? "tất cả", writeThreads: k.writeThreads?.length ?? "" })));
   if (sub === "revoke" && arg) return console.log(keys.revoke(arg) ? "Đã thu hồi." : "Không có khoá này.");
   if (sub === "add" && opt.name && opt.level) {
@@ -226,7 +234,7 @@ async function update() {
 }
 
 try {
-  await ({ start, mcp, key, update, status: () => status({ home }), open: () => open({ home }), login: () => open({ home }), pair: () => open({ home }), logout: () => logout({ home, purge: opt.purge }),
+  await ({ start, mcp, key, update, status: () => status({ home }), open: () => open({ home }), login: () => open({ home }), pair: () => open({ home }), logout: () => logout({ home, purge: opt.purge, account: opt.account }), account: () => account({ home, sub, arg }),
     sync: () => sync({ home, days: opt.days }), history: () => history({ home, to: sub, days: opt.days }),
     setup: () => needNode() ?? setup({ home, port: opt.port, name: opt["mcp-name"], clients: !opt["no-clients"], browser: !opt["no-browser"], afterUpdate: opt["after-update"] }),
     uninstall: () => uninstall({ home, signOut: opt.logout, purge: opt.purge }) }[cmd] ?? (() => console.log(HELP)))();

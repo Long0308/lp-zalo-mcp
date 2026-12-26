@@ -192,17 +192,20 @@ test("bỏ quyền và đăng xuất cũng hỏi lại", async () => {
   assert.deepEqual([keys.get(agent.id).writeThreads, signedOut], [[], 1]);
 });
 
-test("lấy tin từ điện thoại: chỉ hỏi một lần, trên điện thoại; đang chạy, vừa xong hay vừa bị từ chối thì không hỏi lại điện thoại", async () => {
-  say = "decline"; const n = asked.length;
-  const first = JSON.parse((await text("sync_history", { days: 90 })).text);
+test("lấy tin từ điện thoại: hỏi ở máy tính trước, từ chối thì điện thoại không nhận gì; đang chạy hay vừa xong thì không hỏi lại", async () => {
+  sync = null; say = "decline"; let n = asked.length;
+  assert.equal(JSON.parse((await text("sync_history", { days: 90 })).text).state, "not_started"); assert.equal(sync, null);
+  assert.equal(asked.length, ++n); assert.match(asked.at(-1), /90 ngày.*điện thoại của An.*chat riêng/s);
+  say = "accept";
+  const first = JSON.parse((await text("sync_history", { days: 90 })).text); n++;
   assert.equal(first.days, 90); assert.match(first.next, /điện thoại.*90 ngày.*chat riêng/s);
   assert.equal(JSON.parse((await text("sync_history")).text).state, "running");
   for (const done of [{ state: "done", added: 5 }, { state: "failed", message: "Chưa thấy bấm đồng ý trên điện thoại." }]) {
     sync = { ...done, finishedAt: Date.now() };
     assert.equal(JSON.parse((await text("sync_history")).text).state, done.state);
   }
-  assert.equal(JSON.parse((await text("sync_history", { again: true })).text).state, "running");
   assert.equal(asked.length, n);
+  assert.equal(JSON.parse((await text("sync_history", { again: true })).text).state, "running"); assert.equal(asked.length, n + 1);
   assert.match((await text("sync_history", { days: 0, again: true })).text, /invalid_argument/);
 });
 
@@ -231,5 +234,5 @@ test("việc trong nhóm công cụ: vẫn hỏi từng lần, sai nhóm thì kh
 test("không hỏi được ở đâu cả thì không cấp, không bỏ, không đăng xuất", async () => {
   const host = { keyId: "k", get: async () => ({ items: [] }), where: async () => ({ name: "A", members: 2 }), overview: async () => ({ session: { state: "connected", history: { on: true } }, keys: [{ id: "k", levels: ["read", "send"], writeThreads: ["2000000009"] }] }),
     setThreads: () => assert.fail("không được đổi quyền"), signOut: () => assert.fail("không được đăng xuất"), sync: () => assert.fail("không được đồng bộ") };
-  for (const a of ["unsupported", "failed", "cancel", "decline"]) for (const [n, threadId] of [["allow_sending", G], ["stop_sending", "2000000009"], ["sign_out"]]) await runConsent(n, threadId ? { threadId } : {}, host, async () => a);
+  for (const a of ["unsupported", "failed", "cancel", "decline"]) for (const [n, threadId] of [["allow_sending", G], ["stop_sending", "2000000009"], ["sign_out"], ["sync_history"]]) await runConsent(n, threadId ? { threadId } : {}, host, async () => a);
 });

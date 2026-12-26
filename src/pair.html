@@ -47,6 +47,10 @@
   button.danger { background:var(--bad); border-color:var(--bad); } button.danger:hover { background:#A80000; }
   footer { color:var(--dim); font-size:14px; max-width:75ch; }
   [hidden] { display:none !important; }
+  .switching .own { visibility:hidden; } /* đang đổi tài khoản: nút của tài khoản trước không được bấm nhầm */
+  #newKey { border:2px solid var(--accent); border-radius:8px; padding:16px; margin:12px 0; } #newKey p { margin:0 0 8px; } #newKey code { display:block; padding:8px 0; overflow-wrap:anywhere; font:15px/1.5 ui-monospace,Consolas,monospace; }
+  #keys > div + div { margin-top:24px; }
+  .now { flex:none; color:var(--good); } #drop { margin-left:4px; }
   @media (max-width:560px) { .account.pairing { grid-template-columns:1fr; } .qr { max-width:280px; } section { padding:20px 16px; } li:has(.acts) { flex-wrap:wrap; } }
 </style>
 <main>
@@ -57,20 +61,28 @@
   </form>
   <div id="panel" hidden>
     <div id="asks" role="alert"></div>
-    <section>
+    <div id="phone" class="want" role="status" hidden><h2>Mở Zalo trên điện thoại</h2><p id="phoneWhat"></p><button id="stopPhone" type="button" class="plain">Thôi chờ</button></div>
+    <section id="many">
+      <h2>Tài khoản Zalo</h2>
+      <p>Mỗi tài khoản có phiên, tin đã lưu và quyền riêng, không xem được của nhau. Các mục từ “Đăng nhập” tới “Lịch nhắc” là của tài khoản đang chọn. Tài khoản nằm ở máy khác thì đăng nhập, cấp quyền ở máy đó.</p>
+      <ul id="accs"></ul>
+      <form class="find" id="addAcc"><input id="accName" maxlength="40" autocomplete="off" placeholder="Tên để bạn nhận ra, ví dụ Bán hàng" aria-label="Tên tài khoản muốn thêm"><button class="plain">Thêm tài khoản</button></form>
+    </section>
+    <section class="own">
       <div class="account" id="account">
         <div class="qr" id="qr"></div>
         <div>
-          <h2>Tài khoản</h2>
+          <h2 id="accTitle">Đăng nhập</h2>
           <div id="status" role="status" aria-live="polite"></div>
           <p id="how">Mở Zalo trên điện thoại, chọn quét mã QR, quét mã này rồi bấm xác nhận. Màn hình xác nhận có ô đồng bộ tin nhắn thì chọn luôn, khỏi phải đồng ý lần nữa.</p>
           <label class="tick" id="also"><input type="checkbox" id="withOld" checked> Ghép xong lấy luôn tin cũ 30 ngày từ điện thoại</label>
           <button id="go" type="button">Lấy mã QR</button>
           <button id="off" type="button" class="plain off" hidden>Đăng xuất</button>
+          <button id="drop" type="button" class="plain off" hidden>Bỏ tài khoản này</button>
         </div>
       </div>
     </section>
-    <section id="hist">
+    <section class="own" id="hist">
       <h2>Tin đã lưu</h2>
       <p id="stored"></p>
       <p id="holes" class="bad" hidden></p>
@@ -84,20 +96,31 @@
       <label class="tick" id="picsRow"><input type="checkbox" id="pics"> Giữ cả ảnh trên máy này</label>
       <p id="picsNote"></p>
     </section>
-    <section>
+    <section class="own">
       <h2>Quyền của agent</h2>
       <p>Mỗi nhóm hay chat riêng, agent phải hỏi bạn một lần trước khi đọc, và hỏi riêng trước khi gửi. Nơi đã đồng ý nằm trong danh sách này, bỏ lúc nào cũng được. Tên và số lượng nhóm thì agent xem được mà không hỏi.</p>
       <div id="keys"></div>
+      <div class="add">
+        <b>Tạo khoá cho chương trình khác</b>
+        <p>Dùng cho REST hoặc phần mềm chạy ngoài các ứng dụng AI ở dưới. Khoá mới chưa vào được nơi nào; tạo xong thì thêm từng nhóm cho nó.</p>
+        <form class="find" id="mkKey"><input id="keyName" maxlength="40" autocomplete="off" placeholder="Tên khoá, ví dụ CDE" aria-label="Tên khoá"><select id="keyDays" aria-label="Hạn của khoá"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="90">90 ngày</option><option value="365">1 năm</option></select><button class="plain">Tạo khoá</button></form>
+        <div id="newKey" role="status" hidden></div>
+      </div>
     </section>
-    <section>
+    <section class="own">
       <h2>Ứng dụng AI</h2>
       <p>Nối xong thì thoát hẳn ứng dụng rồi mở lại để thấy công cụ Zalo. Đóng cửa sổ thôi thì nhiều ứng dụng vẫn chạy ngầm.</p>
       <ul id="agents"></ul>
     </section>
-    <section>
+    <section class="own">
       <h2>Lịch nhắc</h2>
       <p>Đặt bằng cách nói với agent, ví dụ “16:30 thứ Hai đến thứ Sáu, nhắc An trong nhóm Dự án nộp báo cáo”. Máy phải bật vào giờ đó.</p>
       <ul id="schedules"></ul>
+    </section>
+    <section id="live">
+      <h2>Đang dùng cổng này</h2>
+      <p>Ứng dụng và chương trình đang nối, cùng lần gọi gần nhất. Danh sách bắt đầu lại mỗi khi cổng khởi động.</p>
+      <ul id="clients"></ul>
     </section>
     <section id="ver" hidden>
       <h2>Phiên bản</h2>
@@ -118,7 +141,7 @@
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
-  let key = location.hash.slice(1);
+  let [key, acc = ""] = location.hash.slice(1).split("~"); // acc: mã tài khoản đang chọn, trống là tài khoản chính
   try { key ||= sessionStorage.getItem("zmp") ?? ""; } catch { /* trình duyệt chặn thì mở lại bằng lệnh */ }
   history.replaceState(null, "", location.pathname);
   const TEXT = {
@@ -142,15 +165,15 @@
   function toast(text) { $("toast").textContent = text; $("toast").hidden = false; clearTimeout(hush); hush = setTimeout(() => { $("toast").hidden = true; }, 6000); }
 
   async function call(method, path, body) {
-    const r = await fetch(path, { method, headers: { authorization: "Bearer " + key, ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body) });
+    const r = await fetch(path, { method, headers: { authorization: "Bearer " + key, ...(acc && { "x-lp-account": acc }), ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body) });
     const j = await r.json();
-    if (!r.ok) throw Object.assign(new Error(j.error?.message || "Lỗi " + r.status), { status: r.status });
+    if (!r.ok) throw Object.assign(new Error(j.error?.message || "Lỗi " + r.status), { status: r.status, code: j.error?.code });
     return j;
   }
   const act = (fn) => async (e) => {
     const b = e.currentTarget; b.disabled = true;
     try { const r = await fn(); if (r?.message) toast(r.message[0].toUpperCase() + r.message.slice(1) + "."); } catch (x) { toast(x.message); }
-    b.disabled = false; shown = ""; await poll();
+    b.disabled = false; shown = seen = ""; await poll();
   };
 
   const sure = (text, fn) => (e) => { if (confirm(text)) act(fn)(e); };
@@ -184,7 +207,9 @@
     if (hole) $("holes").textContent = `Có thể thiếu tin ${hole.threadType === "group" ? "nhóm" : "chat riêng"} từ ${when(hole.from)} đến ${when(hole.to)}${hist.gaps.length > 1 ? ` và ${hist.gaps.length - 1} khoảng khác` : ""}, vì lúc đó cổng không chạy. Lấy tin cũ từ điện thoại để bù.`;
     $("picsRow").hidden = $("picsNote").hidden = !on || !hist.on || !!hist.error; $("pics").checked = hist.images;
     $("picsNote").textContent = hist.images ? `${num(hist.savedImages)} ảnh đã giữ, mã hoá như tin.${hist.imagesFull ? " Đã đầy 2 GB nên không giữ thêm." : ""}` : "Zalo xoá dần ảnh cũ khỏi máy chủ. Bật để tải sẵn ảnh 30 ngày gần đây và ảnh mới, tối đa 2 GB.";
-    $("stopSync").hidden = !run || !["asking", "confirm"].includes(y.step);
+    const waits = run && ["asking", "confirm"].includes(y.step);
+    $("stopSync").hidden = $("phone").hidden = !waits;
+    if (waits) $("phoneWhat").textContent = `Đang xin lấy tin cũ ${y.days} ngày của ${s.account?.displayName ?? "tài khoản này"}. Điện thoại hỏi thì bấm đồng ý, giữ Zalo mở tới khi xong. Không phải bạn yêu cầu thì từ chối trên điện thoại, hoặc bấm Thôi chờ.`;
     $("days").hidden = $("sync").hidden = !on || !hist.on || !!hist.error; $("sync").disabled = run;
     $("keep").textContent = hist.on ? "Tắt lưu và xoá" : "Bật lưu"; $("keep").className = hist.on ? "plain off" : "plain";
     $("syncing").className = y?.state === "failed" ? "bad" : y?.state === "done" ? "good" : "";
@@ -234,13 +259,14 @@
             : [el("li", { className: "empty", textContent: found.length ? "Những nơi tìm thấy đều đã có trong danh sách trên." : "Không thấy hội thoại nào." })]));
         } catch (x) { hits.replaceChildren(row(x.message)); }
       };
+      const dead = k.expiresAt && Date.parse(k.expiresAt) < Date.now();
       const until = k.expiresAt ? `hạn ${k.expiresAt.slice(0, 10).split("-").reverse().join("/")}` : "không có hạn";
       const wide = [read || !k.levels.includes("read") ? "" : k.threads ? `Đọc được ${k.threads.length} hội thoại đã khai bằng dòng lệnh` : "Đọc được mọi hội thoại, cấp bằng dòng lệnh",
         free ? (k.threads ? `Gửi được vào ${k.threads.length} hội thoại đã khai bằng dòng lệnh` : "Gửi được vào mọi hội thoại, cấp bằng dòng lệnh") : ""].filter(Boolean);
       return el("div", {},
-        el("ul", {}, row(k.name, `Khoá ${k.id}, ${until}`), ...wide.map((x) => row(x)), ...to.map(place),
-          ...(to.length || free ? [] : [el("li", { className: "empty", textContent: read ? "Chưa đọc được nơi nào. Cứ hỏi AI về một nhóm, câu xin phép sẽ hiện ra." : "Chưa gửi được vào đâu." })])),
-        ...(free && !read ? [] : [el("div", { className: "add" }, el("b", { textContent: "Thêm nhóm hoặc người" }), el("p", { textContent: read ? "Không bắt buộc: agent tự hỏi khi cần. Muốn cho trước thì gõ tên, bấm Tìm, rồi chọn ở đúng dòng." : "Gõ tên, bấm Tìm, rồi bấm Cho gửi ở đúng dòng." }), find, hits)]));
+        el("ul", {}, row(k.name, `Khoá ${k.id}, ${dead ? "đã hết hạn" : until}`, k.name === "agent trên máy này" ? "" : btn("Thu hồi", "plain off", sure(`Thu hồi khoá “${k.name}”? Chương trình đang dùng khoá này mất quyền ngay, không khôi phục được.`, () => call("DELETE", "/v1/keys/" + k.id).then(() => ({ message: `Đã thu hồi ${k.name}` })))), dead), ...wide.map((x) => row(x)), ...to.map(place),
+          ...(to.length || free ? [] : [el("li", { className: "empty", textContent: read ? (k.name === "agent trên máy này" ? "Chưa đọc được nơi nào. Cứ hỏi AI về một nhóm, câu xin phép sẽ hiện ra." : "Chưa vào được nơi nào. Thêm nhóm ở ngay dưới.") : "Chưa gửi được vào đâu." })])),
+        ...(free && !read ? [] : [el("div", { className: "add" }, el("b", { textContent: "Thêm nhóm hoặc người" }), el("p", { textContent: read && k.name === "agent trên máy này" ? "Không bắt buộc: agent tự hỏi khi cần. Muốn cho trước thì gõ tên, bấm Tìm, rồi chọn ở đúng dòng." : read ? "Gõ tên, bấm Tìm, rồi chọn Cho đọc hoặc Đọc và gửi ở đúng dòng." : "Gõ tên, bấm Tìm, rồi bấm Cho gửi ở đúng dòng." }), find, hits)]));
     }));
   }
 
@@ -248,7 +274,35 @@
   function drawAsks(list) {
     document.title = (list.length ? "(Cần bạn trả lời) " : "") + "Zalo trên máy này · lp-zalo-mcp";
     const answer = (id, action) => act(async () => { hot = Date.now() + 60_000; await call("PUT", "/v1/asks/" + id, { action }); return { message: action === "accept" ? "Đã đồng ý, quay lại ứng dụng AI được rồi" : "Đã từ chối, chưa làm gì" }; });
-    $("asks").replaceChildren(...list.map((a) => el("div", { className: "want" }, el("h2", { textContent: "Agent đang xin phép" }), el("p", { textContent: a.text }), btn("Đồng ý", "", answer(a.id, "accept")), btn("Không", "plain", answer(a.id, "decline")))));
+    $("asks").replaceChildren(...list.map((a) => el("div", { className: "want" }, el("h2", { textContent: a.account ? `Agent đang xin phép, tài khoản ${a.account}` : "Agent đang xin phép" }), el("p", { textContent: a.text }), btn("Đồng ý", "", answer(a.id, "accept")), btn("Không", "plain", answer(a.id, "decline")))));
+  }
+
+  function choose(id) { if (id === acc) return; acc = id; shown = seen = ""; $("leave").close(); $("panel").classList.add("switching"); $("newKey").hidden = true; $("newKey").replaceChildren(); names.clear(); kinds.clear(); $("purge").checked = false; clearTimeout(timer); poll(); }
+  let label = "";
+  function drawAccounts(list, far) {
+    $("many").hidden = !list; if (!list) return;
+    label = list.find((a) => a.id === acc)?.label ?? ""; $("accTitle").textContent = list.length > 1 ? `Đăng nhập: ${label}` : "Đăng nhập";
+    $("drop").hidden = !acc;
+    $("accs").replaceChildren(...list.map((a) => row(a.name ? `${a.label}: ${a.name}` : a.label,
+      [a.state === "connected" ? "Đang đăng nhập" : TEXT[a.state] ?? a.state, a.state === "connected" ? (a.places ? `đọc được ${a.places} nơi, ${a.sends ? "có nơi gửi được" : "chưa gửi được"}` : "chưa cho đọc nơi nào") : ""].filter(Boolean).join(" · "),
+      list.length < 2 ? "" : a.id === acc ? el("span", { className: "now", textContent: "Đang chọn" }) : btn("Chọn", "plain", () => choose(a.id)), ["expired", "displaced"].includes(a.state))), ...far.map(drawRemote));
+  }
+
+  const ago = (ms) => { const m = Math.floor((Date.now() - ms) / 60_000); return m < 1 ? "vừa xong" : m < 60 ? `${m} phút trước` : m < 1440 ? `${Math.floor(m / 60)} giờ trước` : new Date(ms).toLocaleDateString("vi-VN"); };
+  function drawClients(list, accounts) {
+    const of = (id) => (accounts?.length > 1 ? accounts.find((a) => a.id === id)?.label ?? "tài khoản đã bỏ" : "");
+    $("clients").replaceChildren(...(list.length ? list.map((c) => row(c.app ?? c.keyName, [c.active ? "Đang nối" : "Đã ngắt", of(c.account), c.via, c.used ? `gọi ${ago(c.used)}` : "chưa gọi lần nào"].filter(Boolean).join(" · "), ""))
+      : [el("li", { className: "empty", textContent: "Chưa có ứng dụng nào nối từ lúc cổng khởi động." })]));
+  }
+  // Tài khoản ở máy khác mà ứng dụng AI trên máy này nối tới. Mở trang là tự thử một lần để biết tên và còn nối được không.
+  const tried = new Set();
+  function tryRemotes(list) {
+    for (const { id, last } of list) if (!tried.has(id) && (!last || Date.now() - last.at > 600_000)) { tried.add(id); call("POST", `/v1/remotes/${encodeURIComponent(id)}/check`).catch(() => {}).finally(() => { clearTimeout(timer); poll(); }); }
+  }
+  function drawRemote({ id, name, host, apps, last: l }) {
+    return row(l?.ok ? `Ở máy khác: ${l.account}` : `Ở máy khác: ${name}`,
+      [!l ? "Đang thử nối…" : l.ok ? `Nối được, ${l.sends ? "đọc và gửi" : "chỉ đọc"}` : l.message.replace(/\.$/, ""), host ? `máy ${host}` : "", `tên “${name}” trong ${apps.join(", ")}`, l ? `kiểm ${ago(l.at)}` : ""].filter(Boolean).join(" · "),
+      btn("Kiểm tra", "plain", act(() => call("POST", `/v1/remotes/${encodeURIComponent(id)}/check`).then((r) => ({ message: r.ok ? `${name} nối được, tài khoản ${r.account}` : `${name}: ${r.message.replace(/\.$/, "")}` })))), l && !l.ok);
   }
 
   function drawAgents(list) {
@@ -285,21 +339,27 @@
     return run;
   }
 
-  let timer, shown = "", asked = "[]", hot = 0; // vừa trả lời một câu thì câu kế có thể tới ngay
+  let timer, shown = "", seen = "", asked = "[]", hot = 0; // vừa trả lời một câu thì câu kế có thể tới ngay
   async function poll() {
     clearTimeout(timer);
     try {
-      const o = await call("GET", "/v1/overview");
+      const from = acc, o = await call("GET", "/v1/overview");
+      if (from !== acc) return; // vừa đổi tài khoản, lượt này là của tài khoản trước
       $("lead").textContent = `lp-zalo-mcp ${o.version}, chỉ chạy trong máy này`;
       const moving = drawVersion(o.update), fast = drawSession(o.session) || o.asks.length > 0 || moving;
       // Chỉ vẽ lại khi có gì đổi, để không mất chữ đang gõ và chỗ đang bấm.
       if (JSON.stringify(o.asks) !== asked) { asked = JSON.stringify(o.asks); drawAsks(o.asks); }
-      const now = JSON.stringify([o.keys, o.agents, o.schedules, o.session.state]);
+      const all = JSON.stringify([o.accounts, o.clients, o.remotes, acc, Math.floor(Date.now() / 60_000)]);
+      if (all !== seen) { seen = all; drawAccounts(o.accounts, o.remotes); drawClients(o.clients, o.accounts); }
+      tryRemotes(o.remotes);
+      const now = JSON.stringify([acc, o.keys, o.agents, o.schedules, o.session.state]);
       if (now !== shown) {
         shown = now;
         if (o.session.state === "connected") await learnNames([...new Set([...o.keys.flatMap((k) => [...(k.readThreads ?? []), ...(k.writeThreads ?? [])]), ...o.schedules.map((s) => s.threadId)])]);
+        if (from !== acc) return;
         drawKeys(o.keys); drawAgents(o.agents); drawSchedules(o.schedules);
       }
+      $("panel").classList.remove("switching");
       timer = setTimeout(poll, fast || Date.now() < hot ? 1500 : 8000);
     } catch (e) {
       if (updating) { // cổng đang khởi động lại bằng bản mới; phiên của trang này hết theo bản cũ
@@ -307,6 +367,7 @@
         if (e.status !== 401) timer = setTimeout(poll, 2000);
         return;
       }
+      if (e.code === "account_not_found") { choose(""); return; }
       if (e.status === 401 || e.status === 403) { keep(""); $("panel").hidden = true; $("ask").hidden = false; $("lead").textContent = e.message; return; }
       $("status").textContent = e.status ? e.message : "Không nối được tới cổng."; $("status").className = "bad"; timer = setTimeout(poll, 4000);
     }
@@ -318,10 +379,30 @@
     catch (e) { $("ask").hidden = false; $("lead").textContent = e.status === 401 ? "Mã mở trang đã dùng hoặc quá 60 giây. Chạy lại lệnh lp-zalo-mcp open." : "Không nối được tới cổng."; }
   }
   function open() { $("ask").hidden = true; $("panel").hidden = false; poll(); }
+  $("addAcc").onsubmit = async (e) => {
+    e.preventDefault(); const label = $("accName").value.trim(); if (!label) { $("accName").focus(); return; }
+    try { const a = await call("POST", "/v1/accounts", { label }); $("accName").value = ""; choose(a.id); toast(`Đã thêm ${a.label}. Bấm Lấy mã QR rồi quét bằng tài khoản Zalo đó.`); } catch (x) { toast(x.message); }
+  };
+  $("mkKey").onsubmit = async (e) => {
+    e.preventDefault(); const name = $("keyName").value.trim(); if (!name) { $("keyName").focus(); return; }
+    try {
+      const k = await call("POST", "/v1/keys", { name, days: Number($("keyDays").value) }), box = $("newKey"); $("keyName").value = "";
+      const close = () => { box.hidden = true; box.replaceChildren(); };
+      box.replaceChildren(el("p", { textContent: `Khoá “${k.name}”, hạn ${new Date(k.expiresAt).toLocaleDateString("vi-VN")}. Chỉ hiện một lần này, chép ngay và cất như mật khẩu.` }),
+        el("p", {}, "Địa chỉ (Base URL)", el("code", { textContent: location.origin })), el("p", {}, "Khoá", el("code", { textContent: k.secret })),
+        el("div", { className: "acts" }, btn("Chép khoá", "", async () => { try { await navigator.clipboard.writeText(k.secret); toast("Đã chép khoá"); } catch { toast("Trình duyệt không cho chép, hãy bôi đen khoá rồi chép tay"); } }), btn("Đã cất xong", "plain", close)));
+      box.hidden = false; shown = ""; clearTimeout(timer); await poll();
+    } catch (x) { toast(x.message); }
+  };
+  $("drop").onclick = (e) => {
+    const id = acc, name = label;
+    if (!confirm(`Bỏ “${name}”? Cổng đăng xuất tài khoản này, gỡ nó khỏi các ứng dụng AI và xoá mọi tin đã lưu, quyền, lịch nhắc của nó trên máy này. Không lấy lại được từ đây; tin trên điện thoại vẫn còn.`)) return;
+    act(async () => { const r = await call("DELETE", "/v1/accounts/" + id); choose(""); return { message: r.note ? r.note.replace(/\.$/, "") : `Đã bỏ ${name}` }; })(e);
+  };
   $("ask").onsubmit = (e) => { e.preventDefault(); key = $("key").value.trim(); $("key").value = ""; open(); };
   $("go").onclick = act(() => call("POST", "/v1/session/pairing", { syncDays: !$("also").hidden && $("withOld").checked ? 30 : 0 }).then(() => null));
   $("sync").onclick = act(() => call("POST", "/v1/session/sync", { days: Number($("days").value) }).then(() => null));
-  $("stopSync").onclick = act(() => call("DELETE", "/v1/session/sync").then(() => null));
+  $("stopSync").onclick = $("stopPhone").onclick = act(() => call("DELETE", "/v1/session/sync").then(() => null));
   $("pics").onchange = (e) => {
     const images = $("pics").checked;
     if (!images && hist.savedImages && !confirm(`Tắt và xoá ${num(hist.savedImages)} ảnh đã giữ trên máy này? Ảnh Zalo đã xoá khỏi máy chủ thì không lấy lại được từ đây.`)) { $("pics").checked = true; return; }
@@ -329,17 +410,18 @@
   };
   $("keep").onclick = (e) => {
     if (!hist.on) return act(() => call("PUT", "/v1/history", { on: true }).then(() => ({ message: "Đã bật lưu tin" })))(e);
-    if (confirm("Tắt lưu và xoá mọi tin đã lưu trên máy này? Không lấy lại được từ đây; tin trên điện thoại vẫn còn.")) act(() => call("PUT", "/v1/history", { on: false }).then(() => ({ message: "Đã tắt lưu và xoá tin đã lưu" })))(e);
+    if (confirm(`Tắt lưu và xoá mọi tin đã lưu${which()} trên máy này? Không lấy lại được từ đây; tin trên điện thoại vẫn còn.`)) act(() => call("PUT", "/v1/history", { on: false }).then(() => ({ message: "Đã tắt lưu và xoá tin đã lưu" })))(e);
   };
   $("verAuto").onchange = act(() => call("PUT", "/v1/update", { auto: $("verAuto").checked }).then((u) => ({ message: u.auto ? "Đã bật tự cập nhật" : "Đã tắt tự cập nhật" })));
   $("verGo").onclick = act(() => call("POST", "/v1/update").then((u) => ({ message: u.state === "running" ? `Đang lên bản ${u.latest}` : u.latest ? "Đang ở bản mới nhất" : "GitHub chưa có bản phát hành nào" })));
   const drawLeave = () => {
     const p = $("purge").checked, n = hist?.messages;
-    $("purgeNote").textContent = p ? `Mất hẳn${n ? ` ${num(n)} tin` : " mọi tin"} đã lưu của mọi tài khoản từng đăng nhập ở đây, quyền đọc và gửi, nhật ký và khoá mã hoá. Tin trên điện thoại vẫn còn.`
+    $("purgeNote").textContent = p ? `Mất hẳn${n ? ` ${num(n)} tin` : " mọi tin"} đã lưu của mọi tài khoản từng đăng nhập ở mục này, quyền đọc và gửi, nhật ký và khoá mã hoá. Tin trên điện thoại vẫn còn.`
       : hist?.on ? "Tin đã lưu vẫn nằm trên máy, mã hoá. Đăng nhập lại đúng tài khoản này mới xem được." : "";
     $("leaveGo").textContent = p ? "Đăng xuất và xoá sạch" : "Đăng xuất"; $("leaveGo").className = p ? "danger" : "";
   };
-  $("off").onclick = () => { $("purge").checked = false; drawLeave(); $("leave").showModal(); };
+  const which = () => (label && !$("many").hidden && $("accs").querySelector(".now") ? ` của “${label}”` : "");
+  $("off").onclick = () => { $("purge").checked = false; $("leaveTitle").textContent = which() ? `Đăng xuất “${label}” khỏi máy này?` : "Đăng xuất khỏi máy này?"; drawLeave(); $("leave").showModal(); };
   $("purge").onchange = drawLeave;
   $("stay").onclick = () => $("leave").close();
   $("leaveGo").onclick = act(async () => {

@@ -46,7 +46,7 @@ test("bản vá khớp zca-js đang cài, và tự bỏ qua khi thư viện đ�
 
 test("cổng bật bản vá trước khi nạp zca-js, và không tệp nào nạp lén trước đó", () => {
   const src = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"), cli = src("cli.js");
-  assert.ok(cli.indexOf("fixSync()") > 0 && cli.indexOf("fixSync()") < cli.indexOf('import("./core.js")'));
+  assert.ok(cli.indexOf("fixSync()") > 0 && cli.indexOf("fixSync()") < cli.indexOf('import("./accounts.js")'));
   const seen = new Set(), walk = (f) => { if (seen.has(f)) return; seen.add(f); for (const [, m] of src(f).matchAll(/^import [^;]*?"([^"]+)";/gm)) { assert.notEqual(m, "zca-js", `${f} nạp zca-js quá sớm`); if (m.startsWith("./")) walk(m.slice(2)); } };
   walk("cli.js"); assert.ok(seen.has("setup.js"));
 });

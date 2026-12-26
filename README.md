@@ -54,6 +54,15 @@ Cổng không hỏi mật khẩu hay OTP. Phiên được mã hoá và giữ tro
 
 Cổng giữ chỗ của Zalo trên **trình duyệt**, tách với điện thoại và Zalo Desktop. Khi cổng đang chạy, đừng mở `chat.zalo.me` bằng tài khoản đó: bên mở sau sẽ ngắt bên mở trước. Nếu bị ngắt, cổng dừng lại chứ không giành lại phiên.
 
+### Nhiều tài khoản trên một máy
+
+Một cổng giữ được tối đa 5 tài khoản Zalo cùng lúc. Ở trang quản lý, mục **Tài khoản Zalo**: gõ tên để bạn nhận ra (ví dụ "Bán hàng"), bấm **Thêm tài khoản**, rồi quét QR bằng tài khoản Zalo đó. Sau đó nối nó vào từng ứng dụng AI ở mục **Ứng dụng AI**; trong ứng dụng, nó hiện thành một MCP riêng tên `zalo-ban-hang`.
+
+- Mỗi tài khoản có phiên, tin đã lưu, khoá, quyền đọc và gửi, lịch nhắc riêng. Khoá của tài khoản này không mở được tài khoản kia.
+- Quét trùng một tài khoản đã có thì cổng đăng nhập lại ở mục đang giữ tài khoản đó, không tạo phiên thứ hai.
+- **Bỏ tài khoản này** đăng xuất, gỡ nó khỏi ứng dụng AI và xoá dữ liệu của nó trên máy. Tài khoản khác không bị ảnh hưởng.
+- Bằng lệnh: `lp-zalo-mcp account list`, `account add "Bán hàng"`, `account remove ban-hang`. Lệnh `key`, `logout`, `mcp` nhận thêm `--account ban-hang`.
+
 ## Cách sử dụng
 
 Nói với AI bằng lời thường. Không cần nhớ tên hàm.
@@ -95,7 +104,7 @@ Nơi được gửi thì cũng đọc được, nên chỉ bị hỏi một câu
 | Đọc một nhóm hay chat riêng | một lần cho mỗi nơi |
 | Xem danh sách và số lượng nhóm, bạn bè | không hỏi |
 | Cho gửi vào một chỗ mới, bỏ quyền gửi, đăng xuất | mỗi lần |
-| Lấy tin cũ từ điện thoại | Zalo hỏi một lần trên điện thoại; không đồng ý thì không có tin nào sang |
+| Agent xin lấy tin cũ từ điện thoại | mỗi lần, ở máy tính; đồng ý thì Zalo hỏi tiếp trên điện thoại. Bạn tự bấm nút trên trang quản lý thì chỉ điện thoại hỏi |
 | Thu hồi tin, xoá nhắc hẹn, xoá lịch | mỗi lần |
 | Thêm hoặc mời người ra, đổi cài đặt nhóm, giải tán, rời nhóm, huỷ bạn | mỗi lần; các mức này mặc định không cấp cho agent |
 | Đọc lại nơi đã cho; gửi tin, tệp, bình chọn, đặt lịch vào chỗ đã cho | cổng không hỏi; ứng dụng AI có thể hỏi theo cài đặt của nó |
@@ -243,6 +252,21 @@ Hermes nối được, nhưng `setup` cố ý không tự nối: Hermes trò chu
 codex mcp add zalo --url http://127.0.0.1:4930/mcp --bearer-token-env-var LP_ZALO_KEY
 ```
 
+### Dùng cổng đặt ở máy khác
+
+Cổng chạy trên máy chủ thì khai MCP chạy qua SSH, ví dụ trong `mcpServers`:
+
+```json
+"zalo-may-chu": {
+  "command": "ssh",
+  "args": ["-o", "BatchMode=yes", "ten@may-chu", "LP_ZALO_KEY_FILE=~/zalo.key lp-zalo-mcp mcp"]
+}
+```
+
+Cất khoá trong một tệp trên máy chủ, quyền 600; đừng viết thẳng khoá vào cấu hình. Trang quản lý trên máy bạn liệt kê các cổng kiểu này ngay trong mục **Tài khoản Zalo**, có nút **Kiểm tra** để thử nối.
+
+Windows báo "Connection closed" trong khi chạy tay vẫn được: ứng dụng đang gọi `ssh` có sẵn của Windows qua một lớp phần mềm bảo mật không hợp với nó. Đổi `"command"` (hoặc đúng chữ `ssh` trong `args`) thành `C:\\Program Files\\Git\\usr\\bin\\ssh.exe`.
+
 ## Kiến trúc
 
 ![Kiến trúc: ứng dụng AI nối qua cầu stdio, chương trình của bạn nối qua REST hoặc MCP, tất cả vào một cổng trên máy giữ một phiên Zalo](docs/kien-truc.svg)
@@ -292,11 +316,13 @@ Chỉ có hai phụ thuộc trực tiếp là zca-js và MCP SDK. Phiên bản c
 
 | Phần | Làm được |
 |---|---|
-| Tài khoản | quét QR để đăng nhập, xem đang dùng tài khoản nào, đăng xuất (có thể kèm xoá sạch) |
+| Tài khoản Zalo | mọi tài khoản cổng đang giữ, tài khoản nào mất kết nối; thêm tài khoản; chọn tài khoản để xem các mục dưới. Tài khoản ở máy khác nối qua SSH cũng hiện ở đây, có nút **Kiểm tra** |
+| Đăng nhập | quét QR, đăng xuất (có thể kèm xoá sạch), bỏ tài khoản thêm |
 | Tin đã lưu | đang lưu bao nhiêu tin, từ ngày nào; lấy tin cũ từ điện thoại; tắt và xoá |
-| Quyền của agent | nơi nào được đọc, nơi nào được gửi; cho thêm, thôi gửi hoặc bỏ hẳn, có hiệu lực ngay |
+| Quyền của agent | nơi nào được đọc, nơi nào được gửi; cho thêm, thôi gửi hoặc bỏ hẳn, có hiệu lực ngay. Tạo khoá cho chương trình khác (hạn 7 ngày tới 1 năm), thu hồi khoá |
 | Ứng dụng AI | ứng dụng nào đã nối, skill mới hay cũ; nối, gỡ, cập nhật skill; mở lại Claude Desktop khi nó chưa thấy Zalo (Windows) |
 | Lịch nhắc | lịch đang chạy, lượt kế, kết quả lượt trước; xoá lịch |
+| Đang dùng cổng này | ứng dụng nào đang nối, vào tài khoản nào, gọi lần gần nhất lúc nào. Không ghi nó gọi hàm gì |
 | Phiên bản | đang dùng bản nào, có bản mới không; cập nhật ngay, bật hoặc tắt tự cập nhật |
 
 ## Quản lý và cập nhật
@@ -330,6 +356,8 @@ Gỡ MCP khỏi một ứng dụng **không** đăng xuất Zalo: cổng vẫn c
 ## Tạo khoá cho từng nơi dùng
 
 Một người dùng trên một máy không cần phần này: `setup` và trang quản lý đã đủ. Phần này dành cho chương trình riêng, máy khác, hoặc khi cần mức `admin`.
+
+Cách dễ nhất là trên trang quản lý, mục **Quyền của agent**: **Tạo khoá cho chương trình khác**, đặt tên, chọn hạn, rồi thêm từng nhóm cho khoá đó. Khoá tạo ở đây chỉ có mức đọc và gửi, hạn tối đa 1 năm. Cần mức khác thì dùng lệnh:
 
 ```bash
 lp-zalo-mcp key add --name claude --level read

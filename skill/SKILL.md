@@ -11,6 +11,10 @@ Cổng giữ **một** phiên Zalo; mọi agent dùng chung qua MCP `/mcp` hoặ
 
 Mỗi người cài cổng trên máy của mình và ghép tài khoản của mình, nên cùng một skill này đọc ra dữ liệu khác nhau trên từng máy. Trước lần đọc đầu tiên trong phiên, gọi `get_account` để biết đang là tài khoản nào. Có nhiều máy chủ MCP Zalo (ví dụ `zalo` và `zalo-long`) thì gọi ở từng máy chủ rồi chọn đúng tài khoản người dùng nói tới; không rõ thì hỏi. `threadId` của mỗi tài khoản khác nhau, không dùng lẫn.
 
+Từ 0.11.0 một cổng giữ được nhiều tài khoản. Tài khoản thêm hiện thành MCP riêng tên `zalo-<mã>`. Người dùng muốn thêm tài khoản: `open_manager`, mục **Tài khoản Zalo**, gõ tên, bấm **Thêm tài khoản**, họ tự quét QR rồi nối ở mục **Ứng dụng AI**. Không đăng xuất tài khoản đang có để lấy chỗ. **Bỏ tài khoản này** xoá cả tin đã lưu của tài khoản đó, chỉ nhắc tới khi họ hỏi cách bỏ.
+
+MCP Zalo nối tới máy khác (qua SSH) mà không lên: mở trang quản lý, mục **Tài khoản Zalo**, dòng "Ở máy khác", bấm **Kiểm tra** để biết hỏng ở đâu. Khoá của nó chỉ đọc thì người dùng phải tự cấp quyền gửi ở máy đó. Tài khoản này không gửi được thì dừng và báo, đừng gửi thay bằng tài khoản khác.
+
 ## Chưa có công cụ Zalo trên máy này
 
 1. **Hay gặp nhất: ứng dụng chạy từ trước lúc nối nên chưa nạp công cụ.** Người dùng nói đã cài, đã đăng nhập, hoặc máy có thư mục `.lp-zalo-mcp`, thì chỉ hướng dẫn đúng việc này trước: thoát hẳn ứng dụng rồi mở lại, hỏi ở cuộc chat mới. Claude Desktop trên Windows: bấm mũi tên ^ cạnh đồng hồ, chuột phải biểu tượng Claude, chọn **Quit**; trên Mac: ⌘Q. Bấm X chỉ ẩn cửa sổ, chưa thoát. Từ 0.6.2 làm nhanh hơn: chạy `lp-zalo-mcp open`, mục **Ứng dụng AI**, bấm **Mở lại**. Claude Code: `/mcp`. Đừng bảo họ quét QR lại, đừng đề nghị xem màn hình Zalo PC.
@@ -79,7 +83,7 @@ Chỉ làm khi người dùng yêu cầu đúng việc đó, và nói trước h
 
 - Tìm một nội dung: `search_messages` với `q`, thêm `threadId`, `senderId`, `from`, `to` nếu biết. Không đọc lần lượt từng nhóm. Gõ không dấu ra cả tin có dấu; mọi chữ trong `q` đều phải có mặt, nên tìm bằng một hai chữ chính trước. `more: true` là còn nữa: thu hẹp khoảng giờ.
 - Tìm chỉ thấy tin đã lưu trên máy. Không thấy thì nói "không thấy trong tin đã lưu từ ngày …", đừng nói là không có.
-- Thiếu tin cũ của nhóm: `list_group_history`. Thiếu tin cũ của chat riêng, hoặc cần cả tháng: hỏi người dùng có muốn lấy từ điện thoại không, rồi gọi `sync_history` với `days`. Người dùng đã bảo lấy thì gọi luôn, không hỏi lại: họ đồng ý một lần trên điện thoại. Gọi xong thì báo ngay "mở Zalo trên điện thoại và bấm đồng ý" rồi **dừng lượt**, đừng ngồi chờ; họ báo đã bấm mới gọi lại để xem tiến độ. `failed` thì chỉ gọi lại với `again: true` khi họ bảo.
+- Thiếu tin cũ của nhóm: `list_group_history`. Thiếu tin cũ của chat riêng, hoặc cần cả tháng: hỏi người dùng có muốn lấy từ điện thoại không, rồi gọi `sync_history` với `days`. Người dùng đã bảo lấy thì gọi luôn, đừng hỏi thêm trong chat: câu hỏi tự hiện trong ứng dụng hoặc trên trang quản lý, đồng ý xong Zalo hỏi tiếp trên điện thoại. Nói trước với họ hai bước đó. `not_started` là họ không đồng ý: dừng. Bắt đầu rồi thì báo ngay "mở Zalo trên điện thoại và bấm đồng ý" rồi **dừng lượt**, đừng ngồi chờ; họ báo đã bấm mới gọi lại để xem tiến độ. `failed` thì chỉ gọi lại với `again: true` khi họ bảo.
 
 ## Tóm tắt tin
 
@@ -90,6 +94,14 @@ Chỉ làm khi người dùng yêu cầu đúng việc đó, và nói trước h
 Có `hiddenBy` hoặc 0 tin **không** có nghĩa là nhóm im lặng. Zalo chỉ cho một thiết bị xem tin từ lần ghép QR đầu tiên trên thiết bị đó, và trên bản web chỉ giữ khoảng hai tuần gần nhất. Cần tin cũ hơn thì dùng `sync_history`.
 
 Kết quả đọc hay tìm có `gaps` (từ 0.10.0) là trong khoảng đó cổng không chạy nên **có thể thiếu tin**. Câu trả lời dựa vào khoảng ấy thì phải nói rõ, đừng kết luận "không ai nhắn"; lấy bù bằng `list_group_history` hoặc `sync_history`.
+
+## Báo cáo tình trạng nhóm, nhắc trễ việc
+
+1. Đọc tin của nhóm bằng `list_group_history` tới mốc cần, rồi chia ba phần: đã xong, đang làm, còn chờ. Mỗi việc ghi ai và ngày nào, chỉ lấy điều có trong tin.
+2. **Trễ việc phải có căn cứ**: có người giao hoặc hứa, có hạn, và chưa thấy kết quả. Thiếu một thứ thì ghi "chưa thấy trong nhóm", không ghi là trễ: việc có thể đã xong ở ngoài. Người dùng bảo nhắc ai đó trễ mà tin trong nhóm cho thấy đã nộp thì nói lại với họ trước khi gửi.
+3. Tìm đúng người bằng `list_group_members`. Gắn tên bằng `mentions`, chỉ những người cần làm gì tiếp.
+4. Cho người dùng xem nguyên văn tin và tên nhóm, họ đồng ý mới gửi. Không chép mật khẩu, link tệp hay chuyện riêng từ tin cũ vào báo cáo.
+5. Gửi xong đọc lại tin vừa gửi. Có nhiều tài khoản thì gửi bằng đúng tài khoản họ nói.
 
 ## Luật khi dùng
 
@@ -149,4 +161,6 @@ Hỏi mã OTP hoặc mật khẩu · giục chuyển tiền, đổi số tài kh
 
 ## Cấp khoá
 
-Trên máy của người dùng, quyền đọc được hỏi tự động, quyền gửi cấp bằng `allow_sending` hoặc ở trang quản lý. Chương trình riêng hoặc máy khác thì bắt đầu bằng `read`; cần gửi thì tạo khoá riêng có `--threads` và `--days`. Chỉ cấp `admin` cho đúng nơi quản lý nhóm. Không cấp `danger` thường trực cho agent: tạo khoá `--days 1` khi cần rồi thu hồi. Mỗi agent một khoá, để thu hồi được từng nơi và đọc sổ kiểm biết ai làm.
+Người dùng cần khoá cho chương trình khác (REST, CDE…): `open_manager`, mục **Quyền của agent**, **Tạo khoá cho chương trình khác**, họ tự đặt tên, chọn hạn 7 ngày tới 1 năm, chép khoá, rồi thêm từng nhóm. Đừng bảo họ dán khoá vào chat.
+
+Trên máy của người dùng, quyền đọc được hỏi tự động, quyền gửi cấp bằng `allow_sending` hoặc ở trang quản lý. Chương trình riêng hoặc máy khác thì bắt đầu bằng `read`; cần gửi thì tạo khoá riêng có `--threads` và `--days`. Khoá giới hạn bằng `--threads` không gọi được `list_groups` và `list_friends`: dùng thẳng `threadId` đã khai, hoặc `list_threads`. Chỉ cấp `admin` cho đúng nơi quản lý nhóm. Không cấp `danger` thường trực cho agent: tạo khoá `--days 1` khi cần rồi thu hồi. Mỗi agent một khoá, để thu hồi được từng nơi và đọc sổ kiểm biết ai làm.

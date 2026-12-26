@@ -54,6 +54,7 @@ export function refill(listener, archive = null, live = () => true) {
 
 export class Session {
   #core; #vault; #file; #plain; #abort = null; #api = null; #gen = 0; #ready = null; #call = null;
+  holder = null; // tìm mục khác trên cổng này đang giữ cùng tài khoản, xem accounts.js
   sync = null; state = "unpaired"; qr = null; scannedBy = null; account = null; message = null;
 
   constructor(core) {
@@ -110,6 +111,20 @@ export class Session {
     }
   }
 
+  get uid() { try { const u = this.#has() ? this.#read().uid ?? this.account?.userId : null; return u ? String(u) : null; } catch { return null; } }
+
+  // Vừa quét QR ở mục khác bằng chính tài khoản đang ở đây: phiên mới thay phiên cũ, không giữ hai phiên của một tài khoản.
+  async #adopt(creds, uid, api) {
+    this.cancelPairing(); this.#abort = null; this.qr = null;
+    this.#gen++;
+    const old = this.#api;
+    this.#api = null;
+    if (this.sync?.state === "running" && this.sync.step !== "saving") this.#stopCall("Tài khoản vừa đăng nhập lại, hãy lấy lại tin cũ.");
+    if (old) { old.listener.start = () => {}; old.listener.stop(); }
+    this.#write({ ...creds, uid });
+    await this.#use(api);
+  }
+
   connect(creds) { return new Zalo(options).login(creds); }
 
   #retryLater(ms) {
@@ -123,7 +138,9 @@ export class Session {
     this.#vault.unlock(); // không mở được khoá thì báo ngay, đừng để quét xong mới hỏng
     Object.assign(this, { state: "requesting_qr", qr: null, scannedBy: null, message: null });
     let creds = null;
+    const gen = this.#gen, stale = () => gen !== this.#gen; // đã đăng xuất, bỏ tài khoản, hay đăng nhập lại ở đây trong lúc chờ quét
     new Zalo(options).loginQR({}, (ev) => {
+      if (stale()) { ev.actions?.abort?.(); return; }
       if (ev.actions?.abort) this.#abort = ev.actions.abort;
       switch (ev.type) {
         case LoginQRCallbackEventType.QRCodeGenerated:
@@ -148,7 +165,15 @@ export class Session {
       }
     }).then(async (api) => {
       if (!creds) throw new Error("Zalo không trả thông tin phiên");
+      if (stale()) { await api.logout().catch(() => {}); return; } // không để lại phiên không ai quản
       const uid = String(api.getOwnId());
+      const other = this.holder?.(uid);
+      if (other) {
+        await other.session.#adopt(creds, uid, api);
+        this.state = "unpaired";
+        this.message = `Tài khoản này đã có ở “${other.label}”, vừa đăng nhập lại ở đó. Muốn thêm thì quét bằng tài khoản Zalo khác.`;
+        return;
+      }
       let before = null;
       try { before = this.#read().uid; } catch { /* lần ghép đầu */ }
       this.#write({ ...creds, uid });
@@ -156,10 +181,11 @@ export class Session {
       await this.#use(api);
       if (syncDays && this.#core.archive?.ready) this.startSync({ days: syncDays }, true);
     }).catch((e) => {
+      if (stale()) return;
       this.state = "unpaired";
       this.message ??= "Ghép không thành công, hãy thử lại.";
       console.error("[lp-zalo-mcp] ghép QR dừng:", e?.message ?? e);
-    }).finally(() => { this.#abort = null; this.qr = null; });
+    }).finally(() => { if (!stale()) { this.#abort = null; this.qr = null; } });
     return this.status();
   }
 
@@ -175,7 +201,8 @@ export class Session {
     this.cancelPairing();
     const api = this.#api;
     const had = this.#has();
-    this.#gen++; // lượt nối lại đang chạy dở không được dựng phiên này dậy
+    this.#abort = null; this.qr = null;
+    this.#gen++; // lượt nối lại hay lượt quét QR đang chạy dở không được dựng phiên này dậy
     this.#api = null;
     this.#core.forget();
     for (const f of [this.#file, this.#plain]) fs.rmSync(f, { force: true });

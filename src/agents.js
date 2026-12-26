@@ -55,7 +55,7 @@ function run(cmd, args) {
 
 const slash = (s) => s.replace(/\\+/g, "/").toLowerCase();
 const flat = (s) => slash(s).replace(/\s+/g, " "); // YAML ngắt dòng ở dấu cách khi chuỗi dài
-const mine = (text) => flat(text).includes(flat(CLI));
+const mine = (text) => (flat(text).includes(flat(CLI)) ? /--account[^a-z0-9]+([a-z0-9-]+)/.exec(text)?.[1] ?? "" : null); // mã tài khoản, null = không phải của gói này
 
 const TOML = /^\[mcp_servers\.("?)([^\]".]+)\1\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/gm;
 
@@ -83,7 +83,7 @@ function yamlServers(text) {
   return { lines, at, indent: indent ?? "  ", items, empty: rest };
 }
 
-// name → mục của gói này hay không. Tệp không đọc được thì ném lỗi, không đoán.
+// name → mã tài khoản mà mục đó dùng, null nếu của máy chủ khác. Tệp không đọc được thì ném lỗi, không đoán.
 function entries(app) {
   if (!fs.existsSync(app.file)) return new Map();
   const text = fs.readFileSync(app.file, "utf8").replace(/^\ufeff/, "");
@@ -96,6 +96,35 @@ function entries(app) {
   }
   const j = text.trim() ? JSON.parse(text) : {};
   return new Map(Object.entries(j[app.root] ?? {}).map(([k, v]) => [k, mine(JSON.stringify(v))]));
+}
+
+// Đủ để đọc command và args trong tệp của Codex; mục viết kiểu khác thì bỏ qua.
+const tomlCommands = (text) => Object.fromEntries([...text.matchAll(TOML)].map(([, , name, body]) => {
+  try {
+    const command = JSON.parse(/^command\s*=\s*("(?:[^"\\]|\\.)*")/m.exec(body)[1]);
+    const list = /^args\s*=\s*\[((?:\s*"(?:[^"\\]|\\.)*"\s*,?)*)\s*\]/m.exec(body)?.[1] ?? "";
+    return [name, { command, args: [...list.matchAll(/"(?:[^"\\]|\\.)*"/g)].map(([s]) => JSON.parse(s)) }];
+  } catch { return [name, null]; }
+}));
+
+// MCP Zalo khai trong ứng dụng AI mà cổng nằm ở máy khác. run chứa khoá: chỉ dùng để chạy thử, không đưa ra ngoài.
+export function foreign({ user = os.homedir(), vars = process.env } = {}) {
+  const found = new Map();
+  for (const app of apps(user, vars)) {
+    if (!(app.root || app.id === "codex") || !fs.existsSync(app.file)) continue;
+    let all = {};
+    try { const t = fs.readFileSync(app.file, "utf8").replace(/^\ufeff/, ""); all = app.root ? JSON.parse(t)[app.root] ?? {} : tomlCommands(t); } catch { continue; }
+    for (const [name, v] of Object.entries(all)) {
+      const line = app.oneLine ? v?.command : [v?.command, ...(Array.isArray(v?.args) ? v.args : [])];
+      if (!Array.isArray(line) || !line.length || line.some((a) => typeof a !== "string")) continue;
+      const text = JSON.stringify(v), at = line.findIndex((a) => /(^|[\\/])(ssh|plink)(\.exe)?$/i.test(a)); // có lớp bọc bảo mật thì ssh nằm giữa dòng lệnh
+      if (at < 0 || !/lp-zalo-mcp/i.test(text) || mine(text) !== null) continue;
+      const host = line.slice(at + 1).map((a) => /^[\w.-]+@([\w.-]+)$/.exec(a)?.[1]).find(Boolean) ?? null, id = `${name}@${host ?? ""}`;
+      const x = found.get(id) ?? { id, name, host, apps: [], run: { command: line[0], args: line.slice(1), env: v.env ?? v.environment ?? {} } };
+      x.apps.push(app.label); found.set(id, x);
+    }
+  }
+  return [...found.values()];
 }
 
 function edit(app, change) {
@@ -116,8 +145,9 @@ function rewrite(app, next) {
 }
 
 export class Agents {
-  constructor({ home, name = "zalo", user = os.homedir(), customHome = !!process.env.LP_ZALO_HOME, vars = user === os.homedir() ? process.env : {}, path: PATH = process.env, desktop = desktopApp() }) {
-    Object.assign(this, { home, name, user, vars, path: PATH, desktop, env: customHome ? { LP_ZALO_HOME: home } : null });
+  // account: mã tài khoản mà các mục này dùng; null = mọi tài khoản, để gỡ sạch.
+  constructor({ home, account = "", name = "zalo", user = os.homedir(), customHome = !!process.env.LP_ZALO_HOME, vars = user === os.homedir() ? process.env : {}, path: PATH = process.env, desktop = desktopApp() }) {
+    Object.assign(this, { home, account, args: [CLI, "mcp", ...(account ? ["--account", account] : [])], name, user, vars, path: PATH, desktop, env: customHome ? { LP_ZALO_HOME: home } : null });
   }
 
   #app(id) {
@@ -132,7 +162,7 @@ export class Agents {
       let state = "none", names = [];
       try {
         const e = entries(a);
-        names = [...e].filter(([, m]) => m).map(([n]) => n);
+        names = [...e].filter(([, m]) => m !== null && (this.account === null || m === this.account)).map(([n]) => n);
         state = names.length ? "connected" : e.has(this.name) ? "name_taken" : "none";
       } catch { state = "unreadable"; }
       const copies = a.skills.filter((d) => fs.existsSync(d)).map((d) => path.join(d, "skills", ID, "SKILL.md"));
@@ -193,13 +223,13 @@ export class Agents {
     const env = Object.entries(this.env ?? {});
     if (a.cli && has(a.cli, this.path)) {
       const flags = a.id === "claude" ? ["-s", "user", this.name, ...env.flatMap(([k, v]) => ["-e", `${k}=${v}`])] : [this.name, ...env.flatMap(([k, v]) => ["--env", `${k}=${v}`])];
-      const r = await run(a.cli, ["mcp", "add", ...flags, "--", process.execPath, CLI, "mcp"]);
+      const r = await run(a.cli, ["mcp", "add", ...flags, "--", process.execPath, ...this.args]);
       if (!r.ok) return { ok: false, message: `chưa nối được: ${r.out.trim().split("\n").at(-1)}` };
     } else if (a.id === "codex") {
       const q = JSON.stringify; // chuỗi JSON cũng là chuỗi TOML hợp lệ
-      rewrite(a, (t) => `${t.trimEnd()}\n\n[mcp_servers.${this.name}]\ncommand = ${q(process.execPath)}\nargs = [${q(CLI)}, "mcp"]\n${env.length ? `env = { ${env.map(([k, v]) => `${k} = ${q(v)}`).join(", ")} }\n` : ""}`.trimStart());
+      rewrite(a, (t) => `${t.trimEnd()}\n\n[mcp_servers.${this.name}]\ncommand = ${q(process.execPath)}\nargs = ${q(this.args)}\n${env.length ? `env = { ${env.map(([k, v]) => `${k} = ${q(v)}`).join(", ")} }\n` : ""}`.trimStart());
     } else if (a.id === "hermes") {
-      const entry = JSON.stringify({ command: process.execPath, args: [CLI, "mcp"], ...(this.env && { env: this.env }) }); // JSON cũng là YAML hợp lệ
+      const entry = JSON.stringify({ command: process.execPath, args: this.args, ...(this.env && { env: this.env }) }); // JSON cũng là YAML hợp lệ
       rewrite(a, (t) => {
         const nl = t.includes("\r\n") ? "\r\n" : "\n", y = yamlServers(t), line = `${y.indent}${this.name}: ${entry}`;
         if (y.at < 0) return `${t.trimEnd()}${t.trim() ? nl : ""}mcp_servers:${nl}${line}${nl}`;
@@ -209,8 +239,8 @@ export class Agents {
       });
     } else {
       edit(a, (m) => {
-        m[this.name] = a.oneLine ? { type: "local", command: [process.execPath, CLI, "mcp"], enabled: true, ...(this.env && { environment: this.env }) }
-          : { ...a.extra, command: process.execPath, args: [CLI, "mcp"], ...(this.env && { env: this.env }) };
+        m[this.name] = a.oneLine ? { type: "local", command: [process.execPath, ...this.args], enabled: true, ...(this.env && { environment: this.env }) }
+          : { ...a.extra, command: process.execPath, args: this.args, ...(this.env && { env: this.env }) };
       });
     }
     if (a.resident) {

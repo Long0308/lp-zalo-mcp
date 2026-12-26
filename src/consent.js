@@ -6,7 +6,7 @@ const tool = (name, description, properties = {}, hints = {}, required = Object.
 export const CONSENT_TOOLS = [
   tool("allow_sending", "Xin người dùng cho gửi tin, tệp, @nhắc tên, nhắc hẹn, ghi chú, bình chọn và đặt lịch trong một nhóm hoặc chat riêng. Người dùng tự bấm đồng ý. Chỉ gọi khi người dùng muốn gửi vào đó", { threadId }),
   tool("stop_sending", "Bỏ quyền gửi vào một nhóm hoặc chat riêng, vẫn đọc được. Người dùng được hỏi lại, đồng ý thì có hiệu lực ngay", { threadId }),
-  tool("sync_history", "Lấy tin cũ từ điện thoại về máy này, gồm mọi nhóm và chat riêng. Chỉ gọi khi người dùng muốn. Họ đồng ý một lần, trên điện thoại. Gọi lại để xem tiến độ", { days: { type: "integer", minimum: 1, maximum: 3650, description: "Số ngày gần đây, mặc định 30" }, again: { type: "boolean", description: "Lấy lượt nữa dù lượt trước vừa xong hoặc vừa hỏng, chỉ khi người dùng bảo" } }, {}, []),
+  tool("sync_history", "Lấy tin cũ từ điện thoại về máy này, gồm mọi nhóm và chat riêng. Chỉ gọi khi người dùng muốn. Họ được hỏi ở máy tính trước, đồng ý thì Zalo hỏi tiếp trên điện thoại. Gọi lại để xem tiến độ", { days: { type: "integer", minimum: 1, maximum: 3650, description: "Số ngày gần đây, mặc định 30" }, again: { type: "boolean", description: "Lấy lượt nữa dù lượt trước vừa xong hoặc vừa hỏng, chỉ khi người dùng bảo" } }, {}, []),
   tool("sign_out", "Xin người dùng cho đăng xuất tài khoản Zalo khỏi máy này. Người dùng tự bấm đồng ý", { purge: { type: "boolean", description: "Xoá sạch cả tin đã lưu trên máy. Chỉ đặt khi người dùng nói muốn xoá dữ liệu" } }, { destructiveHint: true }, []),
   tool("open_manager", "Mở trang quản lý trên máy người dùng: quét QR đăng nhập, đăng xuất, xem và bỏ quyền đọc, quyền gửi, ứng dụng đã nối, lịch nhắc"),
 ];
@@ -81,11 +81,13 @@ export async function runConsent(name, args, host, ask) {
   if (name === "sync_history") {
     const { o } = await me(), s = o.session.sync, days = args.days ?? 30;
     if (!Number.isInteger(days) || days < 1 || days > 3650) throw fail("invalid_argument", "days phải là số ngày, từ 1 đến 3650.");
-    // Zalo tự hỏi trên điện thoại, không đồng ý thì không có tin nào sang. Hỏi thêm ở đây là hỏi hai lần cùng một việc.
+    // Điện thoại chỉ hiện "Chrome - Windows xin đồng bộ", không nói ai xin và lấy gì. Phải hỏi ở máy tính trước thì người dùng mới biết yêu cầu đó từ đâu ra.
     // Vừa từ chối hay vừa xong thì không tự hỏi lại điện thoại.
     if (s?.state === "running" || (s?.finishedAt && !args.again && Date.now() - s.finishedAt < 10 * 60_000)) return s;
     if (o.session.state !== "connected") throw fail("not_paired", "Chưa đăng nhập Zalo.");
     if (!o.session.history?.on) throw fail("history_off", "Người dùng đang tắt lưu tin trên máy này. Bật lại ở trang quản lý rồi mới lấy tin cũ được.");
+    const a = await ask(`Lấy tin cũ ${days} ngày gần đây từ điện thoại của ${clean(o.session.account?.displayName) || "bạn"} về máy này? Gồm mọi nhóm và chat riêng, lưu mã hoá trên máy; agent vẫn phải hỏi trước khi đọc từng nơi. Đồng ý thì mở Zalo trên điện thoại: Zalo sẽ hỏi thêm một lần ở đó.`);
+    if (a !== "accept") return { state: "not_started", ...refused(a) };
     return { ...(await host.sync(days)), next: `Bảo người dùng ngay bây giờ: mở Zalo trên điện thoại, bấm đồng ý đồng bộ trong 10 phút, giữ Zalo mở tới khi xong. Lượt này lấy ${days} ngày, gồm mọi nhóm và chat riêng; tin lưu mã hoá trên máy này. Kết thúc câu trả lời ở đây; họ báo đã bấm thì gọi lại sync_history để xem tiến độ.` };
   }
 

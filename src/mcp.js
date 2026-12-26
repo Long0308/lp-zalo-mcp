@@ -35,7 +35,8 @@ export function createMcpServer(backend) {
   };
   // Ứng dụng không có hộp hỏi, hay lớp trung gian chặn nó: hỏi trên trang quản lý.
   const ask = async (message, signal) => {
-    const a = signal?.aborted ? "cancel" : await box(message, signal);
+    const label = backend.host?.account; // cổng giữ nhiều tài khoản: hỏi thì phải nói rõ tài khoản nào
+    const a = signal?.aborted ? "cancel" : await box(label ? `[Zalo “${label}”] ${message}` : message, signal);
     if (signal?.aborted) return "cancel"; // ứng dụng đã bỏ lượt gọi này, đừng mở trang nữa
     return ["unsupported", "failed"].includes(a) && backend.host?.askPage ? backend.host.askPage(message, signal) : a;
   };
